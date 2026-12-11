@@ -1,4 +1,14 @@
 ## 
+- 新增：【广播】通用广播中继：跨虚拟网中继任意 UDP 广播 / 组播，不再局限于摄像头协议（覆盖 ONVIF、SSDP/UPnP、mDNS、LLMNR、NetBIOS、打印机、投屏、智能家居、局域网游戏等）
+- 新增：【广播】三种捕获模式：自动全端口（跟随本机 UDP 监听表）、仅预设端口、原始抓包（需管理员 / root，不受端口限制）
+- 新增：【广播】自动加入组播组、自动计算子网定向广播、超大广播包分片重组、端口排除与转发速率上限
+- 优化：【广播】协议预设按安防 / 通用发现 / 网络服务 / 媒体家居 / 游戏分类，扩充至 19 项
+----
+- New: 【Broadcast】Universal UDP broadcast relay: relays any UDP broadcast / multicast across the virtual network, no longer limited to camera protocols (ONVIF, SSDP/UPnP, mDNS, LLMNR, NetBIOS, printers, casting, smart home, LAN games and more)
+- New: 【Broadcast】Three capture modes: auto all-ports (follows local UDP listeners), preset ports only, and raw capture (admin / root required, no port limitation)
+- New: 【Broadcast】Automatic multicast group joining, subnet-directed broadcast calculation, fragmentation of oversized broadcasts, port exclusions and forward rate limit
+- Improved: 【Broadcast】Protocol presets grouped into security / discovery / network / media / gaming categories with 19 entries
+----
 - 新增：新增配置项：自动获取公网IPv6、共享公网IPv6子网、公网IPv6子网前缀
 - 优化：分享网络配置，支持识别混合自建stun节点或社区节点
 - 修复：win系统支持下载20261109版本 natmap

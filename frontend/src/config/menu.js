@@ -34,6 +34,7 @@ export const menuTree = [
   { key: 'nodes', label: 'menu.nodes.label', icon: 'format-list-checkbox', title: 'menu.nodes.title', component: 'Nodes', scrollMode: 'inner' },
   { key: 'config', label: 'menu.config.label', icon: 'bookmark-outline', title: 'menu.config.title', component: 'Config', scrollMode: 'inner' },
   { key: 'stun', label: 'menu.stun.label', icon: { type: 'mdi', name: 'mdiAccessPointNetwork' }, title: 'menu.stun.title', component: 'Stun', platforms: ['win32', 'linux', 'trim'] },
+  { key: 'broadcast', label: 'menu.broadcast.label', icon: { type: 'mdi', name: 'mdiBroadcast' }, title: 'menu.broadcast.title', component: 'Broadcast', platforms: ['win32', 'linux', 'darwin', 'trim'] },
   { key: 'software', label: 'menu.software.label', icon: 'shopping-outline', title: 'menu.software.title',
     children: [
       { key: 'softwares-windows', label: 'menu.software.windows', icon: { type: 'mdi', name: 'mdiMicrosoftWindows' }, component: 'softwares/Windows' },

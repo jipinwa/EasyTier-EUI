@@ -633,6 +633,12 @@ class DesktopController:
 
 
 def main():
+    # 广播中继守护进程模式（打包后的 Windows / macOS 主程序入口）
+    from actions import broadcast as _broadcast
+    _daemon_code = _broadcast.maybe_run_daemon()
+    if _daemon_code is not None:
+        sys.exit(_daemon_code)
+
     permissions_util.handle_elevated_run()
 
     parser = argparse.ArgumentParser(description='EasyTier-EUI 桌面控制器')

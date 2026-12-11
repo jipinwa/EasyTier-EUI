@@ -148,6 +148,8 @@ def build_executable(build_ver:str = None, one_file:bool = True):
         "--hidden-import", "psutil",
         "--hidden-import", "actions.auth",
         "--hidden-import", "actions.configs",
+        "--hidden-import", "actions.broadcast",
+        "--hidden-import", "broadcast_relay",
         "--hidden-import", "actions.et_app",
         "--hidden-import", "actions.et_core",
         "--hidden-import", "actions.et_eui",

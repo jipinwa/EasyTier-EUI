@@ -72,9 +72,11 @@ def _post_setup():
         threading.Thread(target=services.start_all, daemon=True, name='async-vpn-startup').start()
     elif run_configs.is_docker():
         services.start_all()
-    from actions import stun
+    from actions import stun, broadcast
     # stun 自启放到后台线程，避免阻塞桌面 UI / 窗口启动
     threading.Thread(target=stun.start_enable, daemon=True, name='stun-startup').start()
+    # 广播中继自启（独立常驻进程，UI 关闭后仍继续工作）
+    threading.Thread(target=broadcast.start_enable, daemon=True, name='broadcast-startup').start()
 
 
 def stop_server(handle: ServerHandle, port: int):
@@ -249,6 +251,12 @@ if __name__ == '__main__':
     import signal
     import webbrowser
     import argparse
+
+    # 广播中继守护进程模式：由 actions.broadcast 以 --broadcast-daemon 拉起
+    from actions import broadcast as _broadcast
+    _daemon_code = _broadcast.maybe_run_daemon()
+    if _daemon_code is not None:
+        sys.exit(_daemon_code)
 
     permissions_util.handle_elevated_run()
     run_configs.setup_env()

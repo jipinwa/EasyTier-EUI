@@ -16,7 +16,7 @@
 // import * as mdilIcons from '@mdi/light-js'
 
 // 改成 Tree Shaking 按需导入
-import { mdiMicrosoftWindows, mdiAndroid, mdiPenguin, mdiLaptop, mdiApple, mdiCellphone, mdiAlphaFBox, mdiDocker, mdiAccessPointNetwork }  from '@mdi/js'
+import { mdiMicrosoftWindows, mdiAndroid, mdiPenguin, mdiLaptop, mdiApple, mdiCellphone, mdiAlphaFBox, mdiDocker, mdiAccessPointNetwork, mdiBroadcast }  from '@mdi/js'
 const mdiIcons = {
   mdiMicrosoftWindows,
   mdiAndroid,
@@ -27,6 +27,7 @@ const mdiIcons = {
   mdiAlphaFBox,
   mdiDocker,
   mdiAccessPointNetwork,
+  mdiBroadcast,
 }
 
 /**
