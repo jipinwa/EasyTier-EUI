@@ -18,7 +18,8 @@ on:
         type: string
         default: "false"
   push:
-    branches: [main, master, feature/apk]
+    # 主分支不直接触发：APK 由 Build Package 通过 workflow_call 统一产出
+    branches: [feature/apk]
     paths:
       - 'android/**'
       - 'backend/**'
