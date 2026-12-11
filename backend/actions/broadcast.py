@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""广播中继（二层发现）管理接口。
+"""广播中继管理接口。
+
+中继只做一件事：把本机局域网的任意 UDP 广播 / 组播搬到对端局域网，再把对端
+设备应答搬回来。不需要协议预设、端口清单或模式选择。
 
 配置与状态保存在 data_dir/broadcast/ 下，中继本体是独立常驻进程
 （broadcast_relay.py），因此 CGI / 飞牛 / 桌面 / Docker 各种运行模式都适用，
-Web 服务关闭后中继仍可继续工作，与 EasyTier 内核行为一致。
+Web 服务关闭后中继仍继续工作，与 EasyTier 内核行为一致。
 """
 import ipaddress
 import json
@@ -54,7 +57,9 @@ def _load_config() -> dict:
     if os.path.exists(path):
         try:
             with open(path, 'r', encoding='utf-8') as f:
-                cfg.update(json.load(f) or {})
+                data = json.load(f) or {}
+            # 只保留当前版本认识的字段，旧版预设 / 模式等配置自动丢弃
+            cfg.update({k: v for k, v in data.items() if k in cfg})
         except Exception as e:
             logger.warning(f'读取广播中继配置失败: {e}')
     cfg.update(_runtime_paths())
@@ -115,20 +120,11 @@ def _valid_ip(value: str) -> bool:
 
 
 def _validate(data: dict) -> dict:
-    allowed = set(broadcast_relay.DEFAULT_CONFIG.keys())
     cfg = _load_config()
-    for key, value in (data or {}).items():
-        if key in allowed:
-            cfg[key] = value
+    for key in broadcast_relay.DEFAULT_CONFIG:
+        if key in (data or {}):
+            cfg[key] = data[key]
 
-    if cfg.get('role') == 'camera':
-        cfg['role'] = 'device'      # 兼容旧配置中的「摄像头侧」命名
-    if cfg.get('role') not in ('auto', 'device', 'client'):
-        raise HttpException(get_message('broadcast.invalid_role'))
-    mode = str(cfg.get('capture_mode') or 'auto')
-    if mode not in broadcast_relay.CAPTURE_MODE_MAP:
-        raise HttpException(get_message('broadcast.invalid_capture_mode'))
-    cfg['capture_mode'] = mode
     try:
         port = int(cfg.get('tunnel_port') or 0)
     except (TypeError, ValueError):
@@ -136,56 +132,6 @@ def _validate(data: dict) -> dict:
     if not (1 <= port <= 65535):
         raise HttpException(get_message('broadcast.invalid_tunnel_port'))
     cfg['tunnel_port'] = port
-
-    addr = str(cfg.get('broadcast_addr') or '')
-    if not _valid_ip(addr):
-        raise HttpException(get_message('broadcast.invalid_broadcast_addr'))
-    cfg['broadcast_addr'] = addr
-
-    groups = []
-    for g in cfg.get('multicast_groups') or []:
-        g = str(g).strip()
-        if not g:
-            continue
-        if not _valid_ip(g) or not ipaddress.ip_address(g).is_multicast:
-            raise HttpException(get_message('broadcast.invalid_multicast', group=g))
-        groups.append(g)
-    cfg['multicast_groups'] = groups
-
-    valid_presets = {p['key'] for p in broadcast_relay.PRESETS}
-    cfg['presets'] = [p for p in (cfg.get('presets') or []) if p in valid_presets]
-
-    ports = []
-    for p in cfg.get('custom_ports') or []:
-        try:
-            p = int(p)
-        except (TypeError, ValueError):
-            raise HttpException(get_message('broadcast.invalid_port', port=p))
-        if not (1 <= p <= 65535):
-            raise HttpException(get_message('broadcast.invalid_port', port=p))
-        if p not in ports:
-            ports.append(p)
-    cfg['custom_ports'] = ports
-
-    excludes = []
-    for p in cfg.get('exclude_ports') or []:
-        try:
-            p = int(p)
-        except (TypeError, ValueError):
-            raise HttpException(get_message('broadcast.invalid_port', port=p))
-        if not (1 <= p <= 65535):
-            raise HttpException(get_message('broadcast.invalid_port', port=p))
-        if p not in excludes:
-            excludes.append(p)
-    cfg['exclude_ports'] = excludes
-
-    try:
-        rate = int(cfg.get('rate_limit') or 0)
-    except (TypeError, ValueError):
-        raise HttpException(get_message('broadcast.invalid_rate_limit'))
-    if not (0 <= rate <= 100000):
-        raise HttpException(get_message('broadcast.invalid_rate_limit'))
-    cfg['rate_limit'] = rate
 
     peers = []
     for p in cfg.get('peers') or []:
@@ -202,15 +148,9 @@ def _validate(data: dict) -> dict:
             peers.append(p)
     cfg['peers'] = peers
 
-    cfg['interfaces'] = [str(i) for i in (cfg.get('interfaces') or []) if i]
     cfg['secret'] = str(cfg.get('secret') or '')
     cfg['enabled'] = bool(cfg.get('enabled'))
     cfg['autostart'] = bool(cfg.get('autostart'))
-    cfg['spoof_source'] = bool(cfg.get('spoof_source'))
-    cfg['auto_listen_ports'] = bool(cfg.get('auto_listen_ports', True))
-    cfg['include_ephemeral_ports'] = bool(cfg.get('include_ephemeral_ports', False))
-    cfg['auto_groups'] = bool(cfg.get('auto_groups', True))
-    cfg['auto_broadcast'] = bool(cfg.get('auto_broadcast', True))
     cfg['log_level'] = str(cfg.get('log_level') or 'info').lower()
     if cfg['log_level'] not in ('debug', 'info', 'warning', 'error'):
         cfg['log_level'] = 'info'
@@ -226,16 +166,16 @@ def get_config(params=None, *args, **kwargs):
     return {
         'config': cfg,
         'status': status(),
-        'supported': True,
         'platform': sys.platform,
         'default_secret': broadcast_relay.DEFAULT_SECRET,
+        'version': broadcast_relay.VERSION,
+        'raw_capable': _raw_capable(),
     }
 
 
 def save_config(data=None, *args, **kwargs):
     cfg = _validate(data or {})
     _save_config(cfg)
-    # 运行中且配置变更 → 自动重启使新配置生效
     restarted = False
     if _pm().status() and cfg.get('enabled'):
         stop()
@@ -245,7 +185,7 @@ def save_config(data=None, *args, **kwargs):
 
 
 def _raw_capable() -> bool:
-    """raw 捕获需要管理员 / root，前端据此给出提示（不做实际提权）。"""
+    """原始套接字捕获需要管理员 / root；不可用时自动退回端口跟随。"""
     try:
         if sys.platform == 'win32':
             import ctypes
@@ -253,31 +193,6 @@ def _raw_capable() -> bool:
         return os.geteuid() == 0
     except Exception:
         return False
-
-
-def presets(params=None, *args, **kwargs):
-    return {
-        'presets': broadcast_relay.PRESETS,
-        'categories': broadcast_relay.PRESET_CATEGORIES,
-        'capture_modes': broadcast_relay.CAPTURE_MODES,
-        'roles': [
-            {'key': 'auto', 'desc_key': 'broadcast.role_auto'},
-            {'key': 'device', 'desc_key': 'broadcast.role_device'},
-            {'key': 'client', 'desc_key': 'broadcast.role_client'},
-        ],
-        'native_relay_flag': 'enable_udp_broadcast_relay',
-        'tunnel_port_default': broadcast_relay.DEFAULT_TUNNEL_PORT,
-        'default_exclude_ports': broadcast_relay.DEFAULT_EXCLUDE_PORTS,
-        'common_groups': broadcast_relay.COMMON_MULTICAST_GROUPS,
-        'raw_capable': _raw_capable(),
-        'max_auto_sockets': broadcast_relay.MAX_AUTO_SOCKETS,
-        'ephemeral_port_start': broadcast_relay.EPHEMERAL_PORT_START,
-    }
-
-
-def interfaces(params=None, *args, **kwargs):
-    return {'interfaces': broadcast_relay.list_interfaces(),
-            'local_ips': sorted(broadcast_relay.local_ipv4s())}
 
 
 def suggest_peers(params=None, *args, **kwargs):
@@ -308,8 +223,6 @@ def start(params=None, *args, **kwargs):
     cfg = _load_config()
     if not cfg.get('enabled'):
         raise HttpException(get_message('broadcast.not_enabled'))
-    if (cfg.get('capture_mode') or 'auto') == 'presets' and not broadcast_relay.resolve_ports(cfg):
-        raise HttpException(get_message('broadcast.no_ports'))
     if not cfg.get('peers'):
         logger.warning('广播中继未配置对端，仍将启动（仅接收不转发）')
     _save_config(cfg)
@@ -322,7 +235,6 @@ def start(params=None, *args, **kwargs):
         pm.start(cmd, wait_seconds=1)
     except Exception as e:
         raise HttpException(get_message('broadcast.start_failed', error=str(e)))
-    # 等待状态文件生成
     for _ in range(10):
         if _read_status().get('running'):
             break
@@ -343,12 +255,10 @@ def stop(params=None, *args, **kwargs):
 
 
 def status(params=None, *args, **kwargs):
-    running = _pm().status()
-    st = _read_status()
     cfg = _load_config()
-    st['running'] = running
-    st['config'] = {'enabled': cfg.get('enabled'), 'autostart': cfg.get('autostart'),
-                    'capture_mode': cfg.get('capture_mode') or 'auto'}
+    st = _read_status()
+    st['running'] = _pm().status()
+    st['config'] = {'enabled': cfg.get('enabled'), 'autostart': cfg.get('autostart')}
     st['platform'] = sys.platform
     return st
 
@@ -383,7 +293,7 @@ def start_enable(params=None, *args, **kwargs):
 
 
 def stop_all(params=None, *args, **kwargs):
-    """完全卸载 / 停组网并退出时调用（默认不随 UI 关闭而停止）。"""
+    """完全卸载 / 退出时调用（默认不随 UI 关闭而停止）。"""
     try:
         stop()
     except Exception as e:

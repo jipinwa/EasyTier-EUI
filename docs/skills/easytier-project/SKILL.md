@@ -8,24 +8,42 @@ description: "Quickly locate and read files in the EasyTier-EUI project using Gl
 ## 项目结构
 
 ```
-F:/git-space/EasyTier-EUI/
+<项目根>/
 ├── frontend/                  # 前端项目（Vue 3 + Vite）
 │   ├── src/
 │   │   ├── views/             # 页面组件
 │   │   │   ├── Nodes.vue      # 节点管理页面
+│   │   │   ├── Config.vue     # 配置管理页面
+│   │   │   ├── Broadcast.vue  # 通用广播中继 / 二层发现页面
+│   │   │   ├── Stun.vue       # STUN / 端口转发页面
 │   │   │   ├── Settings.vue   # 设置页面
 │   │   │   └── ...
 │   │   ├── components/        # 通用组件
 │   │   ├── config/            # 配置文件
+│   │   │   ├── menu.js        # 菜单与页面注册
 │   │   │   └── storage-keys.js # localStorage key 定义
 │   │   ├── utils/             # 工具函数
 │   │   │   ├── api.js         # API 请求
+│   │   │   ├── iconHelper.js  # MDI 图标注册
 │   │   │   └── poller.js      # 轮询器
+│   │   ├── locales/           # 5 语言文案（zh-CN / zh-TW / en-US / de-DE / fr-FR）
 │   │   └── styles/            # 样式文件
 │   │       └── glass-effect.css # 毛玻璃效果
 │   └── package.json
+├── backend/                   # Python 后端（CGI / 桌面 / fnOS / Android 共用）
+│   ├── actions/               # HTTP action，路由为 actions.<模块>.<函数>
+│   │   ├── broadcast.py       # 广播中继管理接口
+│   │   └── ...
+│   ├── broadcast_relay.py     # 通用 UDP 广播/组播中继引擎 + 独立守护进程
+│   ├── locales/               # 后端 5 语言错误文案
+│   ├── main_noui.py           # Linux / CGI / fnOS 入口（含 --broadcast-daemon）
+│   ├── main_desktop.py        # Windows / macOS 桌面入口（pywebview）
+│   └── build_core.py          # PyInstaller 打包参数（hidden-import 需含广播模块）
+├── android/                   # Android 壳（Chaquopy + WebView）
+├── docs/release-notes/        # Release / 更新页面用的 Markdown 说明
+├── build.sh                   # fnOS fpk 打包（前端 + wheels + 内核 + fnpack）
 ├── README.md
-└── ...
+└── CHANGELOG.md               # 顶部段落会自动成为 Release notes / 更新页面内容
 ```
 
 ## 文件操作流程
@@ -48,6 +66,7 @@ F:/git-space/EasyTier-EUI/
 ## 暗色模式
 
 暗色模式通过 `<html>` 标签上的 `dark` class 控制：
+
 ```css
 html.dark .selector {
   /* 暗色模式样式 */
