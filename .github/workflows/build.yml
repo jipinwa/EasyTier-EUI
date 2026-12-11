@@ -1,6 +1,10 @@
 name: Build Package
 
 on:
+  # 个人构建：推送该分支即自动构建 Windows / fnOS / Android arm64 发布包
+  push:
+    branches:
+      - 'ci/github-build'
   workflow_dispatch:
     inputs:
       no-draft:
@@ -98,7 +102,7 @@ jobs:
           } >> $GITHUB_OUTPUT
 
   build-android:
-    if: ${{ github.event.inputs.build_android == 'true' }}
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_android == 'true' }}
     needs: [ build-info, build-frontend ]
     uses: ./.github/workflows/build-android.yml
     with:
@@ -135,6 +139,7 @@ jobs:
           path: frontend/dist
 
   build-frontend-user:
+    if: false   # 个人构建只出主版本
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -161,8 +166,8 @@ jobs:
           path: frontend/dist
 
   build-fnos:
-    if: ${{ github.event.inputs.build-fnos == 'true' }}
-    needs: [ build-frontend, build-frontend-user, build-info ]
+    if: ${{ github.event_name == 'push' || github.event.inputs.build-fnos == 'true' }}
+    needs: [ build-frontend, build-info ]
     strategy:
       matrix:
         include:
@@ -236,7 +241,7 @@ jobs:
           path: EasyTier-EUI*.fpk
 
   build-windows-amd64:
-    if: ${{ github.event.inputs.build_windows == 'true' }}
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_windows == 'true' }}
     needs: [ build-frontend, build-info ]
     runs-on: windows-latest
     steps:
