@@ -292,8 +292,11 @@ jobs:
             echo "Keystore decoded, fingerprint:"
             keytool -list -keystore android/release.keystore -storepass android -alias androiddebugkey 2>/dev/null || true
           else
-            echo "ERROR: APK_KEYSTORE_BASE64 secret not set!"
-            exit 1
+            echo "APK_KEYSTORE_BASE64 not set, generating a temporary debug keystore"
+            keytool -genkeypair -v -keystore android/release.keystore \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Setup Gradle  # 安装 Gradle 8.11.1 并启用构建缓存

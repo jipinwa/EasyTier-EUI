@@ -214,10 +214,15 @@ build_fpk() {
     echo "设置 manifest 的 os_min_version 为: ${os_min_version}"
 
     echo "开始打包 fpk"
-    # 检查签名证书与密钥文件是否存在，缺失则中止
+    # 检查签名证书与密钥文件：缺失时退回未签名打包（自测/个人构建用，正式发布需签名）
     if [ ! -f "./developer.key" ] || [ ! -f "./developer.crt" ]; then
-        echo "错误：缺少签名文件 ./developer.key 或 ./developer.crt"
-        exit 1
+        echo "警告：缺少签名文件 ./developer.key 或 ./developer.crt，生成未签名 fpk"
+        bash ./fnpack.sh build --directory "${app_name}/" || { echo "打包失败"; exit 1; }
+        fpk_name="${app_name}-fnos-${arch}-${fpk_version}-unsigned.fpk"
+        rm -f "${fpk_name}"
+        mv "${app_name}.fpk" "${fpk_name}"
+        echo "打包完成（未签名）: ${fpk_name}"
+        return
     fi
 
     # 当前目录没有 fnpack 可执行文件时，下载并重命名为 fnpack
