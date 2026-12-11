@@ -217,9 +217,14 @@ build_fpk() {
     # 检查签名证书与密钥文件：缺失时退回未签名打包（自测/个人构建用，正式发布需签名）
     if [ ! -f "./developer.key" ] || [ ! -f "./developer.crt" ]; then
         echo "警告：缺少签名文件 ./developer.key 或 ./developer.crt，生成未签名 fpk"
-        bash ./fnpack.sh build --directory "${app_name}/" || { echo "打包失败"; exit 1; }
+        # 注意：fnpack.sh 用目录名拼 .fpk，必须传不带结尾斜杠的目录名
+        bash ./fnpack.sh build --directory "${app_name}" || { echo "打包失败"; exit 1; }
         fpk_name="${app_name}-fnos-${arch}-${fpk_version}-unsigned.fpk"
         rm -f "${fpk_name}"
+        if [ ! -f "${app_name}.fpk" ]; then
+            echo "错误：未生成 ${app_name}.fpk"
+            exit 1
+        fi
         mv "${app_name}.fpk" "${fpk_name}"
         echo "打包完成（未签名）: ${fpk_name}"
         return
