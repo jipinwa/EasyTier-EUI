@@ -16,8 +16,10 @@
 
 import { ref, computed } from 'vue'
 
-// 核心页面（Nodes、Config）同步加载，确保首屏速度
-const coreModules = import.meta.glob('../views/{Nodes,Config}.vue', { eager: true })
+// 核心页面（Nodes、Config）与广播页同步加载：
+// 广播页依赖独立 chunk 时，若 CGI/反代对 assets 路由或缓存处理异常会整页空白，
+// 并入主包可避免动态 chunk 加载失败导致「页面打不开」。
+const coreModules = import.meta.glob('../views/{Nodes,Config,Broadcast}.vue', { eager: true })
 
 // 非核心页面延迟加载，减少首屏 bundle 体积
 const lazyModules = import.meta.glob('../views/**/*.vue')

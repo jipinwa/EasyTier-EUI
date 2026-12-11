@@ -362,13 +362,10 @@ export const api = {
   broadcast: {
     getConfig: () => get('/broadcast/get_config', {}, { toastError: false }),
     saveConfig: (data) => post('/broadcast/save_config', data, {}, { toastError: false }),
-    presets: () => get('/broadcast/presets', {}, { toastError: false }),
-    interfaces: () => get('/broadcast/interfaces', {}, { toastError: false }),
     suggestPeers: (params = {}) => get('/broadcast/suggest_peers', params, { toastError: false }),
     start: () => post('/broadcast/start', {}, {}, { toastError: false }),
     stop: () => post('/broadcast/stop', {}, {}, { toastError: false }),
     status: () => get('/broadcast/status', {}, { toastError: false }),
-    discovered: () => get('/broadcast/discovered', {}, { toastError: false }),
     logs: (params = {}) => get('/broadcast/logs', params, { toastError: false }),
   },
   // STUN 穿透相关
