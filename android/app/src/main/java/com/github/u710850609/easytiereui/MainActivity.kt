@@ -80,8 +80,8 @@ class MainActivity : AppCompatActivity() {
                         ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
                 }
                 if (vpnNetworks.isEmpty()) return "no-vpn-network"
-                // 复制一份 fd 再包成 ParcelFileDescriptor，避免误关 Python 的 socket
-                val pfd = android.os.ParcelFileDescriptor.fromFd(android.system.Os.dup(fd))
+                // fromFd 不接管 fd 所有权（没有 adoptFd），关闭包装不会关掉 Python 的 socket
+                val pfd = android.os.ParcelFileDescriptor.fromFd(fd)
                 try {
                     var lastError = ""
                     for (net in vpnNetworks) {
