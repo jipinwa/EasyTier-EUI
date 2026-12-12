@@ -927,6 +927,7 @@ export default {
     autoPeersHint: "對端自動探索：無需填寫，執行時自動轉發到同一虛擬網內的所有節點",
     forwardPeers: "轉發對端",
     noPeersAuto: "等待節點清單…",
+    noPeersWarn: "未發現其他節點：請確認兩端 EasyTier 已互相連通，且隧道埠與共用金鑰一致",
     noLogs: "暫無日誌"
   }
 }
