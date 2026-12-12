@@ -233,8 +233,16 @@ function removePeer(v) {
   cfg.peers = cfg.peers.filter(x => x !== v)
 }
 
-async function onEnabledChange() {
-  await saveConfig(true)
+async function onEnabledChange(value) {
+  // Varlet 的 switch 先 emit change、后更新 v-model，
+  // 这里必须用回调参数回填，否则保存的是旧值（开关会弹回）
+  if (typeof value === 'boolean') cfg.enabled = value
+  const saved = await saveConfig(true)
+  if (!saved) {
+    cfg.enabled = !cfg.enabled
+    return
+  }
+  if (cfg.enabled && !running.value) await doStart()
   if (!cfg.enabled && running.value) await doStop()
 }
 
