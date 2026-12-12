@@ -1058,7 +1058,12 @@ class RelayEngine:
             self.stats['forwarded'] += 1
         except OSError as e:
             self.stats['errors'] += 1
-            self.last_error = f'发送到 {peer}:{self.tunnel_port} 失败: {e}'
+            hint = ''
+            if getattr(e, 'errno', None) in (1, 13):   # EPERM / EACCES
+                if sys.platform.startswith('linux') or os.environ.get('ANDROID_DATA'):
+                    hint = ('（安卓：本地网络访问被系统拦截。不要声明 ACCESS_LOCAL_NETWORK 却在运行时'
+                            '未授予；targetSdk<=36 应完全不声明该权限）')
+            self.last_error = f'发送到 {peer}:{self.tunnel_port} 失败: {e}{hint}'
             logger.debug(self.last_error)
 
     def _send_message(self, peer: str, msg_type: int, origin_node: bytes,

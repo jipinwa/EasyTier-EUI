@@ -7,8 +7,11 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- 广播中继要收 Wi-Fi 上的组播/广播帧，必须持有 MulticastLock -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <!-- Android 16+ 局域网保护：向本地网络发送/接收 UDP 广播、组播需要该权限 -->
-    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- 注意：不要声明 ACCESS_LOCAL_NETWORK！
+         targetSdk <= 36 时安卓对本机网络访问是「随 INTERNET 隐式授予」的，
+         一旦显式声明却在运行时没授予，安卓 17 会按本地网络保护直接拦截，
+         UDP 发送返回 EPERM（Operation not permitted），连 172.16.100.x 都发不出去。
+         将来 targetSdk 升到 37 时必须改成：声明 + 运行时申请。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
