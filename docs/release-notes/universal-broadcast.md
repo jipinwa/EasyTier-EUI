@@ -18,15 +18,16 @@ EasyTier 是 TUN 三层隧道，`255.255.255.255` 广播、子网定向广播与
 
 ## 精简
 
-- 配置只剩 5 项：启用开关、随应用自启、隧道端口（默认 15999）、共享密钥、对端节点
+- 配置只剩 4 项：启用开关、随应用自启、隧道端口（默认 15999）、共享密钥
+- **对端全自动**：运行期间读取 EasyTier 节点列表，把广播转发给同一虚拟网内的全部节点，无需填写任何对端 IP
 - 去掉协议预设、三种捕获模式、自定义端口、排除端口、转发限速、设备角色、网卡选择、源地址伪装等选项；旧配置文件自动兼容（不认识的字段直接忽略）
 - 单页更短、无二级切换，打开即可用
 
 ## 使用提示
 
 1. 两端加入同一个 EasyTier 虚拟网络，打开「广播」页面
-2. 保持相同的共享密钥与隧道端口；「对端节点」互相填写对方的虚拟 IP（可点「从节点列表填充」）
-3. 两端点「启动」，状态显示运行中、在线对端已出现
+2. 打开「启用广播中继」，保持相同的共享密钥与隧道端口；对端无需填写，会自动发现虚拟网内的全部节点
+3. 状态显示运行中，「转发对端」里会出现虚拟网内的其它节点
 4. 在任意发现工具中刷新即可看到对端设备；若要**直接访问**设备地址，请在设备侧配置「子网代理」共享其网段（广播中继负责发现，子网代理负责连通）
 
 ## 说明
@@ -47,7 +48,7 @@ EasyTier uses a TUN (layer-3) tunnel, so `255.255.255.255` broadcasts, subnet-di
 - **Robustness**: HMAC-SHA256 verified tunnel packets with sequence numbers and origin markers, payload de-duplication and replay suppression against loops, fragmentation for oversized broadcasts, per-initiator reply routing in multi-node setups, built-in rate cap against broadcast storms
 - **Observability**: capture method, followed port count, multicast / directed broadcast counts, sent / received / replies / dropped counters, online peers, discovered devices and relay log
 
-**Simplified**: configuration is down to five items — enable, start with app, tunnel port (15999), shared secret, peer nodes. Protocol presets, capture modes, custom / excluded ports, rate limit, device role, interface selection and source spoofing are gone; old config files are read safely (unknown fields ignored).
+**Simplified**: configuration is down to four items — enable, start with app, tunnel port (15999), shared secret. Peers are discovered automatically from the EasyTier node list and broadcasts are forwarded to every node in the same virtual network. Protocol presets, capture modes, custom / excluded ports, rate limit, device role, interface selection and source spoofing are gone; old config files are read safely (unknown fields ignored).
 
 Usage: join both ends to the same virtual network and open the Broadcast page, keep the same secret and tunnel port, fill in each other's virtual IP, then start. To actually reach a discovered device, enable Subnet Proxy on the device side.
 

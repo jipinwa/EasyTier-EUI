@@ -1,10 +1,12 @@
 ## 
 - 新增：【广播】通用广播中继：跨虚拟网中继所有 UDP 广播 / 组播，覆盖摄像头搜索、ONVIF、SSDP/UPnP、mDNS、LLMNR、NetBIOS、打印机、投屏、智能家居、局域网游戏等，不区分协议
-- 优化：【广播】配置精简为 5 项（开关 / 自启 / 隧道端口 / 共享密钥 / 对端节点），去掉协议预设、捕获模式、端口清单、排除端口、限速、角色选择等选项
+- 优化：【广播】配置精简为 4 项（开关 / 自启 / 隧道端口 / 共享密钥），去掉协议预设、捕获模式、端口清单、排除端口、限速、角色选择等选项
+- 优化：【广播】对端全自动：运行时读取 EasyTier 节点列表，把广播转发给同一虚拟网内的全部节点，不再需要填写对端虚拟 IP
 - 优化：【广播】捕获方式自动选择：有管理员 / root 时用原始套接字抓取全部广播（含广播触发的单播应答），否则自动退回端口跟随
 ----
 - New: 【Broadcast】Universal UDP broadcast relay: relays all UDP broadcast / multicast across the virtual network, covering camera search, ONVIF, SSDP/UPnP, mDNS, LLMNR, NetBIOS, printers, casting, smart home, LAN games and more, with no protocol distinction
-- Improved: 【Broadcast】Configuration reduced to 5 items (enable / autostart / tunnel port / shared secret / peer nodes); protocol presets, capture modes, port lists, exclusions, rate limit and role selection removed
+- Improved: 【Broadcast】Configuration reduced to 4 items (enable / autostart / tunnel port / shared secret); protocol presets, capture modes, port lists, exclusions, rate limit and role selection removed
+- Improved: 【Broadcast】Peers are fully automatic: the relay reads the EasyTier node list and forwards broadcasts to every node in the same virtual network — no peer IPs to enter
 - Improved: 【Broadcast】Capture method chosen automatically: raw sockets capture all broadcasts (including unicast replies to broadcasts) when admin / root, otherwise falls back to UDP port following
 ----
 - 新增：新增配置项：自动获取公网IPv6、共享公网IPv6子网、公网IPv6子网前缀

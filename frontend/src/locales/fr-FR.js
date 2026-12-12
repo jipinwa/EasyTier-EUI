@@ -784,8 +784,8 @@ export default {
   },
   broadcast: {
     tipTitle: "Relais de diffusion",
-    tipContent: "EasyTier est un tunnel de niveau 3 : les diffusions 255.255.255.255, les diffusions dirigées de sous-réseau et les trames multicast n'entrent jamais dans l'adaptateur virtuel. Toute découverte reposant sur la diffusion de niveau 2 (outils de caméra, ONVIF, SSDP/UPnP, mDNS/Bonjour, LLMNR/NetBIOS, imprimantes, NAS, diffusion d'écran, maison connectée, jeux LAN) ne peut donc pas traverser le réseau virtuel. Ce relais fait une seule chose : transporter n'importe quelle diffusion/multicast UDP du LAN local vers le LAN du pair et rapporter les réponses des appareils. Aucune liste de protocoles ni de ports.",
-    tipNotice: "Joignez les deux côtés au même réseau virtuel et renseignez l'IP virtuelle du pair. Pour accéder directement aux IP découvertes, activez aussi le proxy de sous-réseau côté appareil. La capture par socket brut nécessite admin/root ; sinon le relais suit les ports UDP.",
+    tipContent: "EasyTier est un tunnel de niveau 3 : les diffusions 255.255.255.255, les diffusions dirigées de sous-réseau et les trames multicast n'entrent jamais dans l'adaptateur virtuel. Toute découverte reposant sur la diffusion de niveau 2 (outils de caméra, ONVIF, SSDP/UPnP, mDNS, LLMNR/NetBIOS, imprimantes, NAS, diffusion d'écran, maison connectée, jeux LAN) ne peut donc pas traverser le réseau virtuel. Ce relais transporte n'importe quelle diffusion/multicast UDP du LAN local vers tous les nœuds du même réseau virtuel et rapporte les réponses. Aucune liste de protocoles ni de ports.",
+    tipNotice: "Joignez les deux côtés au même réseau virtuel et gardez le même port de tunnel et le même secret — aucune liste de pairs n'est nécessaire : le relais découvre tous les nœuds du réseau virtuel et diffuse vers chacun. Pour accéder directement aux IP découvertes, activez aussi le proxy de sous-réseau côté appareil. La capture par socket brut nécessite admin/root, sinon le relais suit les ports UDP.",
     relay: "Interrupteur du relais",
     runningText: "En cours",
     stoppedText: "Arrêté",
@@ -832,6 +832,9 @@ export default {
     deviceTime: "Vu pour la dernière fois",
     noDevices: "Aucune réponse d’appareil",
     logs: "Journal du relais",
+    autoPeersHint: "Les pairs sont découverts automatiquement — rien à saisir ; les diffusions vont à tous les nœuds du même réseau virtuel",
+    forwardPeers: "Pairs de transfert",
+    noPeersAuto: "en attente de la liste des nœuds…",
     noLogs: "Aucun journal"
   }
 }
