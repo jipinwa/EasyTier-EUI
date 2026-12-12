@@ -1,4 +1,7 @@
 ## 
+- 修复：【广播】隧道端口被残留实例占用时只能发不能收（页面「已收到 0」、在线对端为空）：隧道端口改为独占绑定，第二个实例启动即报错并给出占用进程
+- 新增：【广播】启动时自动放行 Windows 防火墙入站 UDP 隧道端口（netsh，失败回退 PowerShell），页面提供一键放行按钮与手动命令
+- 优化：【广播】中继启动失败时不再只提示「已启动」，而是把守护进程日志里的真实原因（如端口被占用）直接抛到页面
 - 新增：【广播】通用广播中继：跨虚拟网中继所有 UDP 广播 / 组播，覆盖摄像头搜索、ONVIF、SSDP/UPnP、mDNS、LLMNR、NetBIOS、打印机、投屏、智能家居、局域网游戏等，不区分协议
 - 优化：【广播】配置精简为 4 项（开关 / 自启 / 隧道端口 / 共享密钥），去掉协议预设、捕获模式、端口清单、排除端口、限速、角色选择等选项
 - 优化：【广播】对端全自动：运行时读取 EasyTier 节点列表，把广播转发给同一虚拟网内的全部节点，不再需要填写对端虚拟 IP
@@ -10,6 +13,9 @@
 - 优化：【广播】已找到对端但未收到隧道包时，页面明确提示去对端设备启用中继并核对端口 / 密钥
 - 优化：【广播】对端列表为空的一端，收到隧道包后会动态学习对端并回一次心跳：节点列表拿不到也不影响双向可见与转发
 ----
+- Fixed: 【Broadcast】When the tunnel port was still held by a leftover relay instance, the relay could only send and never receive ("0 received", empty online peers): the tunnel port is now bound exclusively, so a second instance fails loudly and names the process holding the port
+- New: 【Broadcast】The tunnel port inbound UDP is allowed through Windows Firewall automatically on start (netsh, falling back to PowerShell), with a one-click button and a manual command hint on the page
+- Improved: 【Broadcast】A failed relay start no longer reports "started"; the real reason from the daemon log (e.g. port in use) is surfaced on the page
 - New: 【Broadcast】Universal UDP broadcast relay: relays all UDP broadcast / multicast across the virtual network, covering camera search, ONVIF, SSDP/UPnP, mDNS, LLMNR, NetBIOS, printers, casting, smart home, LAN games and more, with no protocol distinction
 - Improved: 【Broadcast】Configuration reduced to 4 items (enable / autostart / tunnel port / shared secret); protocol presets, capture modes, port lists, exclusions, rate limit and role selection removed
 - Improved: 【Broadcast】Peers are fully automatic: the relay reads the EasyTier node list and forwards broadcasts to every node in the same virtual network — no peer IPs to enter

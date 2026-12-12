@@ -33,9 +33,11 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import selectors
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -327,6 +329,141 @@ class RawCapture:
             self.sock = None
 
 
+# ---------------------------------------------------------------- 防火墙放行
+FIREWALL_RULE_NAME = 'EasyTier-EUI Broadcast Relay'
+
+
+def is_admin() -> bool:
+    try:
+        if sys.platform == 'win32':
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        return os.geteuid() == 0
+    except Exception:
+        return False
+
+
+def _run_hidden(cmd: list, timeout: float = 10.0):
+    """执行系统命令（Windows 下不弹黑框），返回 (returncode, 输出文本)。"""
+    kwargs = {}
+    if sys.platform == 'win32':
+        kwargs['creationflags'] = 0x08000000        # CREATE_NO_WINDOW
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 0                          # SW_HIDE
+        kwargs['startupinfo'] = si
+    try:
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=timeout, **kwargs)
+        return p.returncode, (p.stdout or b'').decode('utf-8', 'ignore').strip()
+    except FileNotFoundError:
+        return 127, f'{cmd[0]} 不存在'
+    except subprocess.TimeoutExpired:
+        return 124, '命令执行超时'
+    except Exception as e:
+        return 1, str(e)
+
+
+def firewall_rule_name(port: int) -> str:
+    return f'{FIREWALL_RULE_NAME} (UDP {port})'
+
+
+def firewall_rule_exists(port: int) -> bool:
+    if not sys.platform.startswith('win'):
+        return True
+    code, out = _run_hidden(['netsh', 'advfirewall', 'firewall', 'show', 'rule',
+                             f'name={firewall_rule_name(port)}'])
+    if code != 0:
+        return False
+    text = out.lower()
+    return 'no rules match' not in text and '没有与指定条件匹配的规则' not in text
+
+
+def firewall_rule_command(port: int) -> str:
+    return ('netsh advfirewall firewall add rule name="%s" dir=in action=allow '
+            'protocol=UDP localport=%d profile=any'
+            % (firewall_rule_name(port), int(port)))
+
+
+def ensure_firewall_rule(port: int = DEFAULT_TUNNEL_PORT) -> dict:
+    """放行隧道端口的入站 UDP。
+
+    Windows 防火墙默认拒绝入站 UDP：不加规则时本机能正常发包（日志里「已发出」
+    持续增长），却一个对端隧道包都收不到（「已收到 0」），页面显示「在线对端 -」。
+    这里优先 netsh 添加，失败再试 PowerShell New-NetFirewallRule；两者都需要
+    管理员权限（原始套接字捕获本来也需要管理员）。
+    """
+    port = int(port or DEFAULT_TUNNEL_PORT)
+    res = {'supported': False, 'ok': False, 'exists': False, 'port': port,
+           'rule': firewall_rule_name(port), 'message': '',
+           'command': firewall_rule_command(port)}
+    if not sys.platform.startswith('win'):
+        res.update(supported=False, ok=True, exists=True,
+                   message='非 Windows 平台，无需处理防火墙')
+        return res
+    res['supported'] = True
+    if firewall_rule_exists(port):
+        res.update(ok=True, exists=True, message=f'入站 UDP {port} 已放行')
+        return res
+    if not is_admin():
+        res['message'] = f'需要以管理员身份运行才能放行入站 UDP {port}'
+        return res
+    code, out = _run_hidden(['netsh', 'advfirewall', 'firewall', 'add', 'rule',
+                             f'name={firewall_rule_name(port)}', 'dir=in',
+                             'action=allow', 'protocol=UDP', f'localport={port}',
+                             'profile=any'])
+    # netsh 的成功提示随系统语言变化（Ok. / 确定。），一律以规则是否真的存在为准
+    if firewall_rule_exists(port):
+        res.update(ok=True, exists=True, message=f'已放行入站 UDP {port}')
+        return res
+    ps = ('New-NetFirewallRule -DisplayName "%s" -Direction Inbound -Action Allow '
+          '-Protocol UDP -LocalPort %d -Profile Any' % (firewall_rule_name(port), port))
+    code2, out2 = _run_hidden(['powershell', '-NoProfile', '-NonInteractive',
+                               '-Command', ps])
+    if firewall_rule_exists(port):
+        res.update(ok=True, exists=True, message=f'已放行入站 UDP {port}（PowerShell）')
+        return res
+    res['message'] = ('放行入站 UDP %d 失败：%s %s'
+                      % (port, out or '', out2 or '')).strip()
+    return res
+
+
+def udp_port_owners(port: int) -> str:
+    """列出占用某个 UDP 端口的进程，便于直接告诉用户「是谁占着端口」。"""
+    port = int(port)
+    owners = []
+    try:
+        if sys.platform == 'win32':
+            code, out = _run_hidden(['netstat', '-ano', '-p', 'UDP'])
+            if code != 0:
+                return ''
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) >= 4 and parts[0].upper() == 'UDP' \
+                        and parts[1].endswith(f':{port}'):
+                    if parts[-1] not in owners:
+                        owners.append(parts[-1])
+            named = []
+            for pid in owners:
+                code2, out2 = _run_hidden(['tasklist', '/FI', f'PID eq {pid}',
+                                           '/NH', '/FO', 'CSV'])
+                name = ''
+                if code2 == 0 and out2:
+                    name = out2.split(',')[0].strip('"')
+                named.append(f'{pid}{"(" + name + ")" if name else ""}')
+            return ', '.join(named)
+        code, out = _run_hidden(['ss', '-lunp', f'sport = :{port}'])
+        if code == 0 and out:
+            for line in out.splitlines()[1:]:
+                m = re.search(r'pid=(\d+)', line)
+                if m and m.group(1) not in owners:
+                    owners.append(m.group(1))
+            return ', '.join(owners)
+    except Exception:
+        pass
+    return ''
+
+
 def _atomic_json(path: str, data: dict):
     if not path:
         return
@@ -441,6 +578,7 @@ class RelayEngine:
         self.raw_capture = None
         self.raw_active = False
         self.raw_error = ''
+        self.firewall = {}
 
         self.dedup = OrderedDict()
         self.injected = OrderedDict()
@@ -465,14 +603,23 @@ class RelayEngine:
         self._closed = False
 
     # ------------------------------------------------------------ socket
-    def _make_udp(self, port: int, join_groups: bool = False) -> socket:
+    def _make_udp(self, port: int, join_groups: bool = False,
+                  exclusive: bool = False) -> socket:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        if sys.platform.startswith('linux') and hasattr(socket, 'SO_REUSEPORT'):
-            try:
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            except OSError:
-                pass
+        if exclusive:
+            # Windows 上 SO_REUSEADDR 允许多个 socket 共绑同一端口，但只有最早绑定
+            # 的那个真正收包。隧道端口必须独占：否则残留的旧实例会把包全吞掉，
+            # 表现为「已发出很多 / 已收到 0」。独占后第二个实例 bind 直接失败。
+            # Linux 同理：不设 REUSEADDR / REUSEPORT，端口被占用时 bind 直接报错。
+            if sys.platform == 'win32' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if sys.platform.startswith('linux') and hasattr(socket, 'SO_REUSEPORT'):
+                try:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                except OSError:
+                    pass
         try:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         except OSError:
@@ -540,7 +687,18 @@ class RelayEngine:
     def start(self):
         self.local_ips = local_ipv4s()
         self.directed = directed_broadcasts()
-        self.tunnel_sock = self._make_udp(self.tunnel_port)
+        try:
+            self.tunnel_sock = self._make_udp(self.tunnel_port, exclusive=True)
+        except OSError as e:
+            hint = ''
+            users = udp_port_owners(self.tunnel_port)
+            if users:
+                hint = f'，占用进程: {users}'
+            self.last_error = (f'隧道端口 UDP {self.tunnel_port} 已被占用（{e}）{hint}；'
+                               f'请结束占用该端口的进程，或改用其它隧道端口')
+            logger.error(self.last_error)
+            # 不写 status.json：另一个实例可能正在用同一个状态文件
+            raise
         self._register(self.tunnel_sock, Ctx('tunnel', self.tunnel_port))
         self.inject_sock = self._make_udp(0)
         self._join_groups(self.inject_sock)
@@ -551,6 +709,7 @@ class RelayEngine:
         self._start_raw()
         self._scan_ports()
         self._sync_peers(force=True)
+        self._ensure_firewall()
 
         logger.info('=' * 60)
         logger.info(f'广播中继已启动（中继所有 UDP 广播/组播） tunnel_port={self.tunnel_port}')
@@ -560,6 +719,8 @@ class RelayEngine:
         logger.info(f'组播组: {self.groups}')
         logger.info(f'定向广播: {self.directed}')
         logger.info(f'转发对端: {self.peers or "(等待节点列表，当前仅接收)"}')
+        if (self.firewall or {}).get('supported'):
+            logger.info(f"防火墙: {(self.firewall or {}).get('message') or '-'}")
         logger.info('=' * 60)
         self._write_status(force=True)
 
@@ -599,6 +760,23 @@ class RelayEngine:
         if merged != self.peers:
             self.peers = merged
             logger.info(f'对端列表已更新（{len(merged)} 个）: {merged or "(无其他节点)"}')
+
+    def _ensure_firewall(self):
+        """Windows：启动时自动放行隧道端口入站 UDP（否则「已收到」永远是 0）。"""
+        try:
+            self.firewall = ensure_firewall_rule(self.tunnel_port)
+        except Exception as e:
+            self.firewall = {'supported': sys.platform.startswith('win'), 'ok': False,
+                             'port': self.tunnel_port, 'message': f'防火墙处理失败: {e}',
+                             'command': firewall_rule_command(self.tunnel_port)}
+        fw = self.firewall or {}
+        if not fw.get('supported'):
+            return
+        if fw.get('ok'):
+            logger.info(f"防火墙: {fw.get('message')}")
+        else:
+            logger.warning(f"防火墙: {fw.get('message')}")
+            logger.warning(f'请手动执行（管理员 CMD）：{fw.get("command")}')
 
     def _start_raw(self):
         self.raw_capture = RawCapture()
@@ -761,8 +939,15 @@ class RelayEngine:
             logger.info('暂无转发对端（EasyTier 节点列表里只有本机，或尚未连接对端）')
             return
         if not self.peers_online:
+            extra = ''
+            fw = self.firewall or {}
+            if fw.get('supported') and not fw.get('ok'):
+                extra = (f'｜本机 Windows 防火墙未放行入站 UDP {self.tunnel_port}，'
+                         f'对端隧道包会被静默丢弃（这正是「已收到 0」的常见原因）。'
+                         f'请在管理员 CMD 执行：{fw.get("command")}')
             logger.info(f'已向 {len(self.peers)} 个对端发送，但还没收到任何对端隧道包：'
-                        '请确认对端设备也启用了广播中继，且隧道端口与共享密钥一致')
+                        '请确认对端设备也启用了广播中继，且隧道端口与共享密钥一致'
+                        + extra)
             return
         logger.info(f'对端 {len(self.peers)} 个，在线 {len(self.peers_online)} 个: '
                     f'{sorted(self.peers_online)}')
@@ -1026,6 +1211,7 @@ class RelayEngine:
             'capture': 'raw' if self.raw_active else 'port',
             'raw_active': self.raw_active,
             'raw_error': self.raw_error,
+            'firewall': self.firewall or {},
             'listen_ports': sorted(self.port_socks),
             'port_count': len(self.port_socks),
             'multicast_groups': self.groups,

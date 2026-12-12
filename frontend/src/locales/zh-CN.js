@@ -955,6 +955,10 @@ export default {
     noPeersAuto: "等待节点列表…",
     noPeersWarn: "未发现其他节点：请确认两端 EasyTier 已互相连通，且隧道端口与共享密钥一致",
     noOnlinePeers: "已找到对端，但还没收到任何对端的隧道包：请在对端设备也打开「启用广播中继」，并确认两端隧道端口与共享密钥一致",
+    fwFix: "一键放行",
+    fwFixed: "已放行隧道端口入站流量",
+    fwFailed: "放行失败，请以管理员身份运行后重试",
+    fwCmdHint: "也可在管理员 CMD 手动执行",
     noLogs: "暂无日志"
   }
 }

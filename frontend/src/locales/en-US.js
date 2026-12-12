@@ -953,6 +953,10 @@ export default {
     noPeersAuto: "waiting for node list…",
     noPeersWarn: "No other nodes found: make sure EasyTier peers are connected and both sides use the same tunnel port and secret",
     noOnlinePeers: "Peers found but no tunnel packet received yet: enable the relay on the peer device too, and make sure the tunnel port and shared secret match on both sides",
+    fwFix: "Allow now",
+    fwFixed: "Inbound tunnel port allowed",
+    fwFailed: "Failed: run as administrator and retry",
+    fwCmdHint: "Or run in an elevated CMD",
     noLogs: "No log yet"
   }
 }

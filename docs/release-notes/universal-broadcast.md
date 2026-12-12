@@ -30,6 +30,18 @@ EasyTier 是 TUN 三层隧道，`255.255.255.255` 广播、子网定向广播与
 3. 状态显示运行中，「转发对端」里会出现虚拟网内的其它节点
 4. 在任意发现工具中刷新即可看到对端设备；若要**直接访问**设备地址，请在设备侧配置「子网代理」共享其网段（广播中继负责发现，子网代理负责连通）
 
+## 排障：已发出很多 / 已收到 0 / 在线对端为空
+
+两端页面都显示运行中，一端「已发出」持续增长、「已收到」一直是 0、「在线对端」是 `-`，说明包发得出去但进不来。按顺序检查：
+
+1. **隧道端口被残留实例占用（最常见）**。Windows 允许多个进程用 `SO_REUSEADDR` 共绑同一个 UDP 端口，但只有最早绑定的那个真正收包。之前手工 / 调试启动过 `broadcast_relay.py` 而没退出，正式中继就只能发不能收。新版本隧道端口改成了**独占绑定**，第二个实例启动会直接报错并给出占用端口的进程；老版本请先结束残留进程（任务管理器里找 `python.exe` / `EasyTier-EUI.exe --broadcast-daemon`），或直接重启客户端。
+2. **Windows 防火墙拦了入站 UDP**。中继启动时会自动添加 `EasyTier-EUI Broadcast Relay (UDP <端口>)` 的入站放行规则；没有管理员权限时页面会显示黄色提示与一键放行按钮，也可在管理员 CMD 手动执行：
+   `netsh advfirewall firewall add rule name="EasyTier-EUI Broadcast Relay (UDP 15999)" dir=in action=allow protocol=UDP localport=15999 profile=any`
+3. **两端共享密钥不一致**。密钥不同时包能到但校验失败，「已丢弃」会增长而「已收到」不涨。
+4. **对端没启用中继**。心跳包发出去了，对端没有进程监听该端口，自然没有回包。
+
+定位手段：中继启动日志会打印 `防火墙: ...`；运行中每 60 秒一条摘要，未收到包时会附带防火墙处置建议；`status.json` 里的 `firewall` 字段给出当前放行状态。
+
 ## 说明
 
 - 该页面在 Windows / Linux / macOS / fnOS / Android 提供；Android 上中继运行在应用进程内的线程里（不起子进程），无需 root，低端口（<1024）可能因系统权限无法跟随
@@ -53,3 +65,5 @@ EasyTier uses a TUN (layer-3) tunnel, so `255.255.255.255` broadcasts, subnet-di
 Usage: join both ends to the same virtual network and open the Broadcast page, keep the same secret and tunnel port, then enable the relay — peer nodes are discovered from the EasyTier node list automatically, no IP to enter. To actually reach a discovered device, enable Subnet Proxy on the device side.
 
 Notes: available on Windows / Linux / macOS / fnOS / Android. On Android the relay runs in a thread inside the app process (no subprocess, no root); ports below 1024 may not be followable due to system permissions. When building the fnOS package via GitHub Actions without signing certificates, an `*-unsigned.fpk` is produced for testing only.
+
+**Troubleshooting — a lot sent, 0 received, no online peers**: both sides show running, "sent" keeps growing but "received" stays 0 and "online peers" is `-`, which means packets leave but never arrive. Check in order: (1) the tunnel port is still held by a leftover relay instance — Windows lets several processes bind the same UDP port with `SO_REUSEADDR`, but only the first one receives; the tunnel port is now bound exclusively and a second instance fails with the offending process named, so on older builds just end the stray `broadcast_relay.py` / `--broadcast-daemon` process or restart the client; (2) Windows Firewall blocks inbound UDP — the relay adds the allow rule on start, and the page shows a one-click button plus the manual `netsh advfirewall firewall add rule ...` command when it lacks admin rights; (3) the shared secret differs, in which case "dropped" grows while "received" stays 0; (4) the peer never enabled the relay, so nothing answers the heartbeat.
