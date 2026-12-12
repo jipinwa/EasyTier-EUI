@@ -627,6 +627,7 @@ class RelayEngine:
         self.raw_active = False
         self.raw_error = ''
         self.firewall = {}
+        self._last_sock_rebuild = 0.0   # 隧道 socket 重建节流（安卓 VPN 重建后句柄失效）
 
         self.dedup = OrderedDict()
         self.injected = OrderedDict()
@@ -1048,6 +1049,25 @@ class RelayEngine:
             if _now() - ts > HEARTBEAT_INTERVAL * 3.5:
                 self.peers_online.pop(peer, None)
 
+    def _rebuild_tunnel_sock(self):
+        """安卓：EasyTier 重建虚拟网卡后，旧 socket 绑定的网络句柄失效，再往
+        172.16.x.x 发送会被内核拒绝（EPERM / ENETUNREACH）。关掉重建即可恢复。"""
+        if _now() - self._last_sock_rebuild < 5.0:
+            return
+        self._last_sock_rebuild = _now()
+        old = self.tunnel_sock
+        if old is not None:
+            try:
+                self._unregister(old)
+            except Exception:
+                pass
+        try:
+            self.tunnel_sock = self._make_udp(self.tunnel_port, exclusive=True)
+            self._register(self.tunnel_sock, Ctx('tunnel', self.tunnel_port))
+            logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}）')
+        except OSError as e:
+            logger.warning(f'重建隧道 socket 失败: {e}')
+
     def _send_raw(self, peer: str, packet: bytes, count_rate: bool = True):
         if self.tunnel_sock is None:
             return
@@ -1058,13 +1078,14 @@ class RelayEngine:
             self.stats['forwarded'] += 1
         except OSError as e:
             self.stats['errors'] += 1
+            errno_ = getattr(e, 'errno', None)
             hint = ''
-            if getattr(e, 'errno', None) in (1, 13):   # EPERM / EACCES
-                if sys.platform.startswith('linux') or os.environ.get('ANDROID_DATA'):
-                    hint = ('（安卓：本地网络访问被系统拦截。不要声明 ACCESS_LOCAL_NETWORK 却在运行时'
-                            '未授予；targetSdk<=36 应完全不声明该权限）')
+            if errno_ in (1, 13, 101, 113):   # EPERM / EACCES / ENETUNREACH / EHOSTUNREACH
+                hint = '（隧道 socket 已失效，正在重建）'
             self.last_error = f'发送到 {peer}:{self.tunnel_port} 失败: {e}{hint}'
             logger.debug(self.last_error)
+            if errno_ in (1, 13, 101, 113):
+                self._rebuild_tunnel_sock()
 
     def _send_message(self, peer: str, msg_type: int, origin_node: bytes,
                       src_ip: str, src_port: int, dst_ip: str, dst_port: int, payload: bytes):
