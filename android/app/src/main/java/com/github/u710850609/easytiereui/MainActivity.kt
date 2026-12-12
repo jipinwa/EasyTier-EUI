@@ -86,14 +86,20 @@ class MainActivity : AppCompatActivity() {
                     var lastError = ""
                     for (net in vpnNetworks) {
                         try {
-                            net.bindSocket(pfd.fileDescriptor)
+                            // 用反射调 bindSocket(FileDescriptor)：Kotlin 直接调会被
+                            // 重载解析到 bindSocket(int)，编译不过
+                            android.net.Network::class.java
+                                .getMethod("bindSocket", java.io.FileDescriptor::class.java)
+                                .invoke(net, pfd.fileDescriptor)
                             AppLogger.info(TAG, "bindSocketToVpn: ok on ${net}")
                             return "ok"
-                        } catch (t: SecurityException) {
-                            AppLogger.warn(TAG, "bindSocketToVpn: excluded by VPN (${t.message})")
-                            return "excluded-by-vpn"
                         } catch (t: Throwable) {
-                            lastError = "${t.javaClass.simpleName}: ${t.message}"
+                            val cause = (t as? java.lang.reflect.InvocationTargetException)?.cause ?: t
+                            if (cause is SecurityException) {
+                                AppLogger.warn(TAG, "bindSocketToVpn: excluded by VPN (${cause.message})")
+                                return "excluded-by-vpn"
+                            }
+                            lastError = "${cause.javaClass.simpleName}: ${cause.message}"
                         }
                     }
                     "error: $lastError"
