@@ -1,6 +1,10 @@
 name: Build Package
 
 on:
+  # 个人构建：推送该分支即自动构建 Windows / fnOS / Android arm64 发布包
+  push:
+    branches:
+      - 'ci/github-build'
   workflow_dispatch:
     inputs:
       no-draft:
@@ -98,7 +102,7 @@ jobs:
           } >> $GITHUB_OUTPUT
 
   build-android:
-    if: ${{ github.event.inputs.build_android == 'true' }}
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_android == 'true' }}
     needs: [ build-info, build-frontend ]
     uses: ./.github/workflows/build-android.yml
     with:
@@ -135,6 +139,7 @@ jobs:
           path: frontend/dist
 
   build-frontend-user:
+    if: false   # 个人构建只出主版本
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -161,8 +166,8 @@ jobs:
           path: frontend/dist
 
   build-fnos:
-    if: ${{ github.event.inputs.build-fnos == 'true' }}
-    needs: [ build-frontend, build-frontend-user, build-info ]
+    if: ${{ github.event_name == 'push' || github.event.inputs.build-fnos == 'true' }}
+    needs: [ build-frontend, build-info ]
     strategy:
       matrix:
         include:
@@ -172,12 +177,13 @@ jobs:
           - arch: aarch64
             runner: ubuntu-latest
             app_name: 'EasyTier-EUI'
-          - arch: x86_64
-            runner: ubuntu-latest
-            app_name: 'EasyTier-EUI.User'
-          - arch: aarch64
-            runner: ubuntu-latest
-            app_name: 'EasyTier-EUI.User'
+          # 个人构建只出主版本，跳过 EasyTier-EUI.User 变体
+          # - arch: x86_64
+          #   runner: ubuntu-latest
+          #   app_name: 'EasyTier-EUI.User'
+          # - arch: aarch64
+          #   runner: ubuntu-latest
+          #   app_name: 'EasyTier-EUI.User'
           # - arch: riscv64
           #   runner: ubuntu-latest
     runs-on: ${{ matrix.runner }}
@@ -215,8 +221,7 @@ jobs:
             echo "$FN_DEVELOPER_CRT_BASE64" | base64 -d > developer.crt
             echo "签名证书解码完成"
           else
-            echo "错误：未配置 FN_DEVELOPER_KEY_BASE64 / FN_DEVELOPER_CRT_BASE64 secret"
-            exit 1
+            echo "未配置 FN_DEVELOPER_KEY_BASE64 / FN_DEVELOPER_CRT_BASE64，将生成未签名 fpk（仅供测试）"
           fi
 
       - name: Run build
@@ -236,7 +241,7 @@ jobs:
           path: EasyTier-EUI*.fpk
 
   build-windows-amd64:
-    if: ${{ github.event.inputs.build_windows == 'true' }}
+    if: ${{ github.event_name == 'push' || github.event.inputs.build_windows == 'true' }}
     needs: [ build-frontend, build-info ]
     runs-on: windows-latest
     steps:
@@ -815,7 +820,8 @@ jobs:
       - build-linux-armv7
       - merge-docker-manifest
     runs-on: ubuntu-latest
-    if: ${{ always() && !failure() && !cancelled() }}
+    # 个人构建：只产出 Actions artifacts，不创建 Release / tag
+    if: false
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
