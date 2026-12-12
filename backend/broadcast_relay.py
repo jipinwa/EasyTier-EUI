@@ -447,6 +447,8 @@ class RelayEngine:
         self.devices = OrderedDict()
         self.fragments = OrderedDict()   # frag_id -> {'parts', 'ts', 'meta'}
         self.peers_online = {}
+        self.learned_peers = set()       # 从隧道包里动态学到的对端（节点列表为空时也能双向）
+        self.last_pong = {}              # peer_ip -> 上次回心跳时间
         self.remote_origins = {}         # node_id -> (tool_ip, tool_port, ts)
         self.stats = {k: 0 for k in ('captured', 'forwarded', 'received', 'replayed',
                                      'responses', 'errors', 'dropped')}
@@ -590,9 +592,13 @@ class RelayEngine:
             peers.append(p)
         if ignored:
             logger.debug(f'节点列表中有 {ignored} 个本机地址已忽略')
-        if peers != self.peers:
-            self.peers = peers
-            logger.info(f'对端列表已更新（{len(peers)} 个）: {peers or "(无其他节点)"}')
+        # 合并动态学到的对端：节点列表短暂为空时，双向转发不会中断
+        learned = sorted(x for x in self.learned_peers
+                         if x not in self.local_ips and not x.startswith('127.'))
+        merged = list(dict.fromkeys(peers + learned))
+        if merged != self.peers:
+            self.peers = merged
+            logger.info(f'对端列表已更新（{len(merged)} 个）: {merged or "(无其他节点)"}')
 
     def _start_raw(self):
         self.raw_capture = RawCapture()
@@ -924,6 +930,17 @@ class RelayEngine:
             self.stats['dropped'] += 1
             return
         self.peers_online[peer_ip] = _now()
+        if peer_ip not in self.local_ips and not peer_ip.startswith('127.'):
+            if peer_ip not in self.peers:
+                self.learned_peers.add(peer_ip)
+                self.peers = list(dict.fromkeys(self.peers + [peer_ip]))
+                logger.info(f'动态发现对端 {peer_ip}（收到隧道包，已加入转发目标）')
+            # 对方能发给我，说明它在跑中继；回一个心跳让它也看见我。
+            # 30 秒节流，避免心跳乒乓。
+            if _now() - self.last_pong.get(peer_ip, 0.0) > 30.0:
+                self.last_pong[peer_ip] = _now()
+                self._send_message(peer_ip, MSG_HEARTBEAT, self.tunnel.node_id,
+                                   '0.0.0.0', 0, '0.0.0.0', 0, b'')
         if msg['type'] == MSG_HEARTBEAT:
             return
         if self._seen(('tunnel', msg['node_id'], msg['seq'], _hash8(msg['payload']))):
@@ -1015,6 +1032,7 @@ class RelayEngine:
             'directed_broadcasts': self.directed,
             'peers': self.peers,
             'peers_auto': bool(self.peers_file),
+            'learned_peers': sorted(self.learned_peers),
             'peers_online': sorted(self.peers_online),
             'stats': dict(self.stats),
             'devices': list(self.devices.values()),
