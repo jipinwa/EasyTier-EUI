@@ -783,8 +783,8 @@ export default {
   },
   broadcast: {
     tipTitle: "Broadcast-Relay",
-    tipContent: "EasyTier ist ein Layer-3-Tunnel: 255.255.255.255-Broadcasts, gerichtete Subnetz-Broadcasts und Multicast-Frames erreichen den virtuellen Adapter nicht. Daher funktioniert jede Erkennung über Layer-2-Broadcast (Kamera-Tools, ONVIF, SSDP/UPnP, mDNS/Bonjour, LLMNR/NetBIOS, Drucker, NAS, Casting, Smart Home, LAN-Spiele) nicht über das virtuelle Netz. Dieses Relay macht nur eines: beliebige UDP-Broadcasts/Multicasts aus dem lokalen LAN in das Peer-LAN bringen und Geräteantworten zurückholen. Keine Protokoll- oder Portliste nötig.",
-    tipNotice: "Beide Seiten in dasselbe virtuelle Netz bringen und die virtuelle IP des Peers eintragen. Für den direkten Zugriff auf gefundene Geräte-IPs zusätzlich Subnetz-Proxy für dieses LAN aktivieren. Raw-Socket-Erfassung benötigt Admin/root, sonst wird auf Port-Verfolgung zurückgefallen.",
+    tipContent: "EasyTier ist ein Layer-3-Tunnel: 255.255.255.255-Broadcasts, gerichtete Subnetz-Broadcasts und Multicast-Frames erreichen den virtuellen Adapter nicht. Daher funktioniert jede Erkennung über Layer-2-Broadcast (Kamera-Tools, ONVIF, SSDP/UPnP, mDNS, LLMNR/NetBIOS, Drucker, NAS, Casting, Smart Home, LAN-Spiele) nicht über das virtuelle Netz. Dieses Relay bringt beliebige UDP-Broadcasts/Multicasts aus dem lokalen LAN zu allen Knoten im selben virtuellen Netz und holt Geräteantworten zurück. Keine Protokoll- oder Portliste nötig.",
+    tipNotice: "Beide Seiten ins selbe virtuelle Netz bringen und Tunnel-Port sowie Secret gleich halten – eine Peer-Liste ist nicht nötig: das Relay erkennt alle Knoten im virtuellen Netz und sendet an jeden. Für den direkten Zugriff auf gefundene Geräte-IPs zusätzlich Subnetz-Proxy aktivieren. Raw-Socket-Erfassung benötigt Admin/root, sonst Port-Verfolgung.",
     relay: "Relay-Schalter",
     runningText: "Läuft",
     stoppedText: "Gestoppt",
@@ -831,6 +831,9 @@ export default {
     deviceTime: "Zuletzt gesehen",
     noDevices: "Noch keine Geräteantwort",
     logs: "Relay-Protokoll",
+    autoPeersHint: "Peers werden automatisch erkannt – nichts einzutragen; Broadcasts gehen an alle Knoten im selben virtuellen Netz",
+    forwardPeers: "Weiterleitungs-Peers",
+    noPeersAuto: "warte auf Knotenliste…",
     noLogs: "Noch kein Protokoll"
   }
 }

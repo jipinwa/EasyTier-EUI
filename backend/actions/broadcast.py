@@ -15,6 +15,7 @@ import logging
 import os
 import socket
 import sys
+import threading
 import time
 
 import broadcast_relay
@@ -25,6 +26,10 @@ from utils import process_util, run_configs
 logger = logging.getLogger(__name__)
 
 _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+_peer_thread = None
+_peer_lock = threading.Lock()
+_PEER_SYNC_INTERVAL = 5.0
 
 
 def _dir() -> str:
@@ -39,6 +44,10 @@ def _status_file() -> str:
     return os.path.join(_dir(), 'status.json')
 
 
+def _peers_file() -> str:
+    return os.path.join(_dir(), 'peers.json')
+
+
 def _log_file() -> str:
     return os.path.join(run_configs.log_dir(), 'broadcast', 'relay.log')
 
@@ -48,7 +57,8 @@ def _pid_file() -> str:
 
 
 def _runtime_paths() -> dict:
-    return {'status_file': _status_file(), 'log_file': _log_file()}
+    return {'status_file': _status_file(), 'log_file': _log_file(),
+            'peers_file': _peers_file()}
 
 
 def _load_config() -> dict:
@@ -133,21 +143,8 @@ def _validate(data: dict) -> dict:
         raise HttpException(get_message('broadcast.invalid_tunnel_port'))
     cfg['tunnel_port'] = port
 
-    peers = []
-    for p in cfg.get('peers') or []:
-        p = str(p).strip()
-        if not p:
-            continue
-        # 允许 IP 或可解析域名（如 Magic DNS 名称）
-        if not _valid_ip(p):
-            try:
-                socket.getaddrinfo(p, None, socket.AF_INET)
-            except socket.gaierror:
-                raise HttpException(get_message('broadcast.invalid_peer', peer=p))
-        if p not in peers:
-            peers.append(p)
-    cfg['peers'] = peers
-
+    # 对端不再由用户配置：运行期自动写入 peers.json（EasyTier 节点列表）
+    cfg.pop('peers', None)
     cfg['secret'] = str(cfg.get('secret') or '')
     cfg['enabled'] = bool(cfg.get('enabled'))
     cfg['autostart'] = bool(cfg.get('autostart'))
@@ -160,7 +157,9 @@ def _validate(data: dict) -> dict:
 # ------------------------------------------------------------------ API
 def get_config(params=None, *args, **kwargs):
     cfg = _load_config()
-    # CGI（飞牛 / Docker-CGI）没有常驻启动钩子，打开页面时做一次懒自启检查
+    # 页面打开时确保节点列表同步线程在跑（CGI 模式没有常驻启动钩子）
+    if cfg.get('enabled'):
+        _ensure_peer_sync()
     if run_configs.get_run_mode() != 0 and cfg.get('autostart'):
         start_enable()
     return {
@@ -195,12 +194,20 @@ def _raw_capable() -> bool:
         return False
 
 
-def suggest_peers(params=None, *args, **kwargs):
-    """从已运行的 EasyTier 实例节点列表中提取对端虚拟 IP，供一键填充。"""
+def _collect_peer_items(profile: str = None) -> list:
+    """从 EasyTier 节点列表取出所有对端虚拟 IP（本机 / 公共共享节点除外）。"""
     from actions import monitor, configs as configs_action
     result = []
-    profile = (params or {}).get('profile')
-    profiles = [profile] if profile else [p['profile'] for p in configs_action.list_config_status()]
+    if profile:
+        profiles = [profile]
+    else:
+        try:
+            status = configs_action.list_config_status()
+        except Exception as e:
+            logger.debug(f'读取配置列表失败: {e}')
+            return result
+        running = [p['profile'] for p in status if p.get('running')]
+        profiles = running or [p['profile'] for p in status]
     seen = set()
     for pf in profiles:
         try:
@@ -213,22 +220,73 @@ def suggest_peers(params=None, *args, **kwargs):
             if not ip or ip in seen or not _valid_ip(ip):
                 continue
             if str(item.get('cost', '')) == 'Local' or item.get('peer_uri'):
-                continue  # 本机 / 公共共享节点不作为中继对端
+                continue  # 本机 / 公共共享节点不需要转发
             seen.add(ip)
             result.append({'ip': ip, 'hostname': item.get('hostname') or '', 'profile': pf})
-    return {'peers': result}
+    return result
+
+
+def _collect_peers() -> list:
+    return [x['ip'] for x in _collect_peer_items()]
+
+
+def _write_peers(peers: list):
+    os.makedirs(_dir(), exist_ok=True)
+    data = {'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'peers': list(peers)}
+    tmp = _peers_file() + '.tmp'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, _peers_file())
+    except Exception as e:
+        logger.debug(f'写入节点列表失败: {e}')
+
+
+def _peer_sync_loop():
+    """中继运行期间持续把节点列表写盘，broadcast_relay 依据 mtime 热加载。"""
+    last = None
+    while True:
+        try:
+            cfg = _load_config()
+            if _pm().status() or cfg.get('enabled'):
+                peers = _collect_peers()
+                if peers != last:
+                    _write_peers(peers)
+                    last = peers
+        except Exception as e:
+            logger.debug(f'自动发现对端失败: {e}')
+        time.sleep(_PEER_SYNC_INTERVAL)
+
+
+def _ensure_peer_sync():
+    global _peer_thread
+    with _peer_lock:
+        if _peer_thread is not None and _peer_thread.is_alive():
+            return
+        _peer_thread = threading.Thread(target=_peer_sync_loop, daemon=True,
+                                        name='broadcast-peers')
+        _peer_thread.start()
+
+
+def suggest_peers(params=None, *args, **kwargs):
+    """从已运行的 EasyTier 实例节点列表中提取对端虚拟 IP（保留接口，页面已改为自动）。"""
+    return {'peers': _collect_peer_items((params or {}).get('profile'))}
 
 
 def start(params=None, *args, **kwargs):
     cfg = _load_config()
     if not cfg.get('enabled'):
         raise HttpException(get_message('broadcast.not_enabled'))
-    if not cfg.get('peers'):
-        logger.warning('广播中继未配置对端，仍将启动（仅接收不转发）')
     _save_config(cfg)
     pm = _pm()
     if pm.status():
         return {'success': True, 'already_running': True}
+    # 先落一次节点列表，避免中继刚启动时没有可转发目标
+    try:
+        _write_peers(_collect_peers())
+    except Exception as e:
+        logger.debug(f'启动前同步节点列表失败: {e}')
+    _ensure_peer_sync()
     cmd = _daemon_cmd()
     logger.info(f'启动广播中继: {cmd}')
     try:
@@ -285,6 +343,8 @@ def start_enable(params=None, *args, **kwargs):
     """应用启动时自启（由 main_noui._post_setup 后台线程调用）。"""
     try:
         cfg = _load_config()
+        if cfg.get('enabled'):
+            _ensure_peer_sync()
         if cfg.get('autostart') and cfg.get('enabled') and not _pm().status():
             logger.info('自启广播中继')
             start()

@@ -900,8 +900,8 @@ export default {
   },
   broadcast: {
     tipTitle: "Broadcast relay",
-    tipContent: "EasyTier is a layer-3 tunnel: 255.255.255.255 broadcasts, directed subnet broadcasts and multicast frames never enter the virtual adapter, so discovery that depends on layer-2 broadcast (camera tools, ONVIF, SSDP/UPnP, mDNS/Bonjour, LLMNR/NetBIOS, printers, NAS, casting, smart home, LAN games) cannot cross the virtual network. This relay does one thing: move any UDP broadcast/multicast from the local LAN to the peer LAN and bring device replies back. No protocol list, no port list.",
-    tipNotice: "Join both sides to the same virtual network and fill in the peer virtual IP. To reach a discovered device IP directly, also enable subnet proxy for that LAN on the device side. Raw socket capture needs admin/root; without it the relay falls back to UDP port following.",
+    tipContent: "EasyTier is a layer-3 tunnel: 255.255.255.255 broadcasts, subnet-directed broadcasts and multicast frames never enter the virtual adapter, so discovery that depends on layer-2 broadcast (camera tools, ONVIF, SSDP/UPnP, mDNS, LLMNR/NetBIOS, printers, NAS, casting, smart home, LAN games) cannot cross the virtual network. This relay moves any UDP broadcast/multicast from the local LAN to every node in the same virtual network and brings device replies back. No protocol list, no port list.",
+    tipNotice: "Just join both ends to the same virtual network and keep the same tunnel port and secret — no peer list needed: the relay discovers every node in the virtual network and forwards to each of them. To reach a discovered device IP directly, also enable subnet proxy for that LAN on the device side. Raw socket capture needs admin/root; otherwise it falls back to UDP port following.",
     relay: "Relay switch",
     runningText: "Running",
     stoppedText: "Stopped",
@@ -948,6 +948,9 @@ export default {
     deviceTime: "Last seen",
     noDevices: "No device reply yet",
     logs: "Relay log",
+    autoPeersHint: "Peers are discovered automatically — nothing to fill in; broadcasts go to every node in the same virtual network",
+    forwardPeers: "Forwarding peers",
+    noPeersAuto: "waiting for node list…",
     noLogs: "No log yet"
   }
 }

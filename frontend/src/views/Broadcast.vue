@@ -79,25 +79,7 @@
         <var-input v-model="cfg.secret" variant="outlined" size="small" :placeholder="defaultSecret" />
         <div class="form-hint">{{ $t('broadcast.secretHint') }}</div>
       </div>
-      <div class="form-row">
-        <label class="form-label">{{ $t('broadcast.peers') }}</label>
-        <div class="chip-wrap">
-          <var-chip v-for="p in cfg.peers" :key="p" size="small" closable @close="removePeer(p)" class="item-chip">{{ p }}</var-chip>
-          <span v-if="!cfg.peers.length" class="empty-hint">{{ $t('broadcast.noPeers') }}</span>
-        </div>
-        <div class="inline-form">
-          <var-input v-model="newPeer" variant="outlined" size="small" :placeholder="$t('broadcast.peerPlaceholder')" @keyup.enter="addPeer" />
-          <var-button type="primary" size="small" @click="addPeer">
-            <svg-icon type="mdi" :path="mdiPlus" width="18" height="18" color="currentColor" />
-            <span class="btn-text">{{ $t('broadcast.add') }}</span>
-          </var-button>
-          <var-button size="small" :loading="suggesting" @click="suggestPeers">
-            <svg-icon type="mdi" :path="mdiMagnify" width="18" height="18" color="currentColor" />
-            <span class="btn-text">{{ $t('broadcast.suggest') }}</span>
-          </var-button>
-        </div>
-        <div class="form-hint">{{ $t('broadcast.peersHint') }}</div>
-      </div>
+      <p class="form-hint auto-peers">{{ $t('broadcast.autoPeersHint') }}</p>
     </var-paper>
 
     <!-- 运行状态 -->
@@ -125,6 +107,11 @@
         <span>{{ $t('broadcast.portCount') }}: {{ status.port_count || 0 }}</span>
         <span>{{ $t('broadcast.groupCount') }}: {{ (status.multicast_groups || []).length }}</span>
         <span>{{ $t('broadcast.directedCount') }}: {{ (status.directed_broadcasts || []).length }}</span>
+      </div>
+      <div class="meta-row">
+        <span>{{ $t('broadcast.forwardPeers') }}:</span>
+        <var-chip v-for="ip in (status.peers || [])" :key="ip" size="mini" plain type="primary">{{ ip }}</var-chip>
+        <span v-if="!(status.peers || []).length" class="empty-hint">{{ $t('broadcast.noPeersAuto') }}</span>
       </div>
       <div class="meta-row">
         <span>{{ $t('broadcast.peersOnline') }}:</span>
@@ -191,27 +178,24 @@ import SvgIcon from '@jamescoyle/vue-icon'
 import {
   mdiBroadcast, mdiLanConnect, mdiChartBoxOutline, mdiAccessPointNetwork,
   mdiFileDocumentOutline, mdiInformationOutline, mdiChevronDown, mdiChevronUp,
-  mdiRefresh, mdiMagnify, mdiPlus, mdiPlay, mdiStop, mdiContentSaveOutline,
+  mdiRefresh, mdiPlay, mdiStop, mdiContentSaveOutline,
 } from '@mdi/js'
 
 const { t } = useI18n()
 
-// 只有 5 个配置项：开关、自启、隧道端口、共享密钥、对端节点
+// 只有 4 个配置项：开关、自启、隧道端口、共享密钥（对端自动发现）
 const cfg = reactive({
   enabled: false,
   autostart: false,
   tunnel_port: 15999,
   secret: '',
-  peers: [],
 })
 const status = ref({})
 const logLines = ref([])
 const showTip = ref(false)
 const busy = ref(false)
-const suggesting = ref(false)
 const defaultSecret = ref('easytier-eui-broadcast')
 const errorText = ref('')
-const newPeer = ref('')
 
 const statItems = [
   { key: 'forwarded', label: 'broadcast.statForwarded' },
@@ -221,17 +205,6 @@ const statItems = [
 ]
 
 const running = computed(() => !!status.value.running)
-
-function addPeer() {
-  const v = (newPeer.value || '').trim()
-  if (!v) return
-  if (!cfg.peers.includes(v)) cfg.peers.push(v)
-  newPeer.value = ''
-}
-
-function removePeer(v) {
-  cfg.peers = cfg.peers.filter(x => x !== v)
-}
 
 async function onEnabledChange(value) {
   // Varlet 的 switch 先 emit change、后更新 v-model，
@@ -246,31 +219,12 @@ async function onEnabledChange(value) {
   if (!cfg.enabled && running.value) await doStop()
 }
 
-async function suggestPeers() {
-  suggesting.value = true
-  try {
-    const { data } = await api.broadcast.suggestPeers()
-    const list = data?.peers || []
-    if (!list.length) {
-      toast.info(t('broadcast.noSuggestedPeers'))
-      return
-    }
-    list.forEach(p => { if (!cfg.peers.includes(p.ip)) cfg.peers.push(p.ip) })
-    toast.success(t('broadcast.suggestDone', { n: list.length }))
-  } catch (e) {
-    console.error('获取对端节点失败:', e)
-  } finally {
-    suggesting.value = false
-  }
-}
-
 function payload() {
   return {
     enabled: !!cfg.enabled,
     autostart: !!cfg.autostart,
     tunnel_port: Number(cfg.tunnel_port) || 15999,
     secret: cfg.secret || '',
-    peers: [...cfg.peers],
   }
 }
 
@@ -297,7 +251,6 @@ function applyConfig(c) {
   cfg.autostart = !!c.autostart
   cfg.tunnel_port = c.tunnel_port || 15999
   cfg.secret = c.secret || ''
-  cfg.peers = [...(c.peers || [])]
 }
 
 async function doStart() {
@@ -470,6 +423,10 @@ onBeforeUnmount(() => statusPoller.stop())
   font-size: 13px;
   color: var(--color-text-secondary);
   margin-bottom: 8px;
+}
+
+.auto-peers {
+  margin: 4px 0 0;
 }
 
 .form-hint {

@@ -406,6 +406,9 @@ class RelayEngine:
         self.tunnel = Tunnel(cfg)
         self.tunnel_port = int(cfg.get('tunnel_port') or DEFAULT_TUNNEL_PORT)
         self.peers = [p.strip() for p in (cfg.get('peers') or []) if p and p.strip()]
+        # 对端自动发现：管理端把 EasyTier 节点列表写入 peers.json，这里按 mtime 热加载
+        self.peers_file = cfg.get('peers_file') or ''
+        self._peers_mtime = 0.0
         self.status_file = cfg.get('status_file') or ''
         self.local_ips = local_ipv4s()
         self.directed = directed_broadcasts()
@@ -435,6 +438,7 @@ class RelayEngine:
         self.last_heartbeat = 0.0
         self.last_status_write = 0.0
         self.last_scan = 0.0
+        self.last_peers_check = 0.0
         self.last_remote_discovery = 0.0
         self.started_at = time.strftime('%Y-%m-%d %H:%M:%S')
 
@@ -524,6 +528,7 @@ class RelayEngine:
             self.inject_port = 0
         self._start_raw()
         self._scan_ports()
+        self._sync_peers(force=True)
 
         logger.info('=' * 60)
         logger.info(f'广播中继已启动（中继所有 UDP 广播/组播） tunnel_port={self.tunnel_port}')
@@ -532,9 +537,35 @@ class RelayEngine:
         logger.info(f'端口跟随: {sorted(self.port_socks)}')
         logger.info(f'组播组: {self.groups}')
         logger.info(f'定向广播: {self.directed}')
-        logger.info(f'对端: {self.peers or "(未配置，仅接收)"}')
+        logger.info(f'转发对端: {self.peers or "(等待节点列表，当前仅接收)"}')
         logger.info('=' * 60)
         self._write_status(force=True)
+
+    def _sync_peers(self, force: bool = False):
+        """热加载管理端写入的 EasyTier 节点列表，实现「转发给全部设备」。"""
+        if not self.peers_file:
+            return
+        try:
+            mtime = os.path.getmtime(self.peers_file)
+        except OSError:
+            return
+        if not force and mtime <= self._peers_mtime:
+            return
+        try:
+            with open(self.peers_file, 'r', encoding='utf-8') as f:
+                data = json.load(f) or {}
+        except Exception as e:
+            logger.debug(f'读取节点列表失败: {e}')
+            return
+        self._peers_mtime = mtime
+        peers = []
+        for p in data.get('peers') or []:
+            p = str(p).strip()
+            if p and p not in peers:
+                peers.append(p)
+        if peers != self.peers:
+            self.peers = peers
+            logger.info(f'对端列表已更新（{len(peers)} 个）: {peers}')
 
     def _start_raw(self):
         self.raw_capture = RawCapture()
@@ -621,6 +652,9 @@ class RelayEngine:
                     logger.warning(f'select 异常: {e}')
                 self._heartbeat()
                 self._cleanup()
+                if _now() - self.last_peers_check >= 2.0:
+                    self.last_peers_check = _now()
+                    self._sync_peers()
                 if _now() - self.last_scan >= PORT_SCAN_INTERVAL:
                     self.last_scan = _now()
                     self.local_ips = local_ipv4s()
@@ -823,7 +857,8 @@ class RelayEngine:
     def _handle_tunnel(self, data: bytes, addr):
         self.stats['received'] += 1
         peer_ip = addr[0]
-        if self.peers and peer_ip not in self.peers and peer_ip not in self.local_ips:
+        if self.peers and not self.peers_file and peer_ip not in self.peers \
+                and peer_ip not in self.local_ips:
             self.stats['dropped'] += 1
             return
         msg = self.tunnel.unpack(data)
@@ -921,6 +956,7 @@ class RelayEngine:
             'multicast_groups': self.groups,
             'directed_broadcasts': self.directed,
             'peers': self.peers,
+            'peers_auto': bool(self.peers_file),
             'peers_online': sorted(self.peers_online),
             'stats': dict(self.stats),
             'devices': list(self.devices.values()),
@@ -935,7 +971,6 @@ DEFAULT_CONFIG = {
     'autostart': False,
     'tunnel_port': DEFAULT_TUNNEL_PORT,
     'secret': '',
-    'peers': [],
     'log_level': 'info',
 }
 
