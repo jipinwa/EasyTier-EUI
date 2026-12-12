@@ -13,6 +13,7 @@ EasyTier 是 TUN 三层隧道，`255.255.255.255` 广播、子网定向广播与
   - 有管理员 / root 权限时用原始套接字抓取网卡上全部 UDP 广播 / 组播帧，不受端口限制，还能捕获广播触发的单播应答
   - Windows 上原始套接字默认只收「发往本机」的包，收不到本机自己发出的搜索请求，因此每块网卡都会开启混杂模式（SIO_RCVALL，仅 UDP）以拿到出站副本——这是 Windows 端能搜到摄像头的前提
   - 无权限时自动退回端口跟随：枚举本机 UDP 监听端口（忽略 ≥49152 的临时端口）并每 3 秒刷新
+  - 端口跟随模式下额外常驻绑定标准发现端口（37020 SADP、3702 ONVIF、1900 SSDP、5353 mDNS、5355 LLMNR、137/138 NetBIOS、546 DHCPv6）：本机其它程序发出的广播 / 组播会被内核回环给同端口 socket，这样「本机发出的搜索请求」才能被抓到（Android、非管理员 Windows 依赖这条）
 - **自动适配物理网络**：自动加入 SSDP / mDNS / LLMNR / SLP 标准组播组并同步系统新增组，自动按网卡掩码计算子网定向广播（如 `192.168.1.255`）
 - **稳定性**：隧道包 HMAC-SHA256 校验、序号与源节点标记，payload 去重 + 重放抑制防环路；超大广播包自动分片 / 重组；多节点场景下应答按发起节点定向回传，不会串答；内置速率上限防广播风暴
 - **可观测**：页面展示捕获方式、跟随端口数、组播组与定向广播数、转发 / 接收 / 应答 / 丢弃统计、在线对端、已发现设备与中继日志
@@ -46,6 +47,7 @@ EasyTier 是 TUN 三层隧道，`255.255.255.255` 广播、子网定向广播与
 ## 说明
 
 - 该页面在 Windows / Linux / macOS / fnOS / Android 提供；Android 上中继运行在应用进程内的线程里（不起子进程），无需 root，低端口（<1024）可能因系统权限无法跟随
+- Android 要求 EasyTier 以「仅代理虚拟网段」方式运行（默认即是）；若配置了 0.0.0.0/0 全局接管，应用自身会被排除出 VPN，广播中继将无法到达对端
 - Windows 建议以管理员运行以启用原始套接字捕获；否则走端口跟随，可能与发现工具争抢端口。Windows 端的原始套接字会为每块网卡开启混杂模式（仅 UDP）才能抓到本机发出的广播
 - 通过 GitHub Actions 自行构建 fnOS 包时，如未配置签名证书会产出 `*-unsigned.fpk`（仅供测试，正式安装请使用签名版本）
 
@@ -65,6 +67,6 @@ EasyTier uses a TUN (layer-3) tunnel, so `255.255.255.255` broadcasts, subnet-di
 
 Usage: join both ends to the same virtual network and open the Broadcast page, keep the same secret and tunnel port, then enable the relay — peer nodes are discovered from the EasyTier node list automatically, no IP to enter. To actually reach a discovered device, enable Subnet Proxy on the device side.
 
-Notes: available on Windows / Linux / macOS / fnOS / Android. On Android the relay runs in a thread inside the app process (no subprocess, no root); ports below 1024 may not be followable due to system permissions. When building the fnOS package via GitHub Actions without signing certificates, an `*-unsigned.fpk` is produced for testing only.
+Notes: available on Windows / Linux / macOS / fnOS / Android. On Android the relay runs in a thread inside the app process (no subprocess, no root); ports below 1024 may not be followable due to system permissions. Without raw-socket capture the relay permanently binds the standard discovery ports (37020 SADP, 3702 ONVIF, 1900 SSDP, 5353 mDNS, 5355 LLMNR, 137/138 NetBIOS, 546 DHCPv6), because the kernel loops locally sent broadcast / multicast back to a socket bound to the same port - the only way to capture a search request sent by another app without root. On Android the tunnel must proxy specific subnets (the default); with 0.0.0.0/0 full-tunnel the app itself is excluded from the VPN and the relay cannot reach peers. When building the fnOS package via GitHub Actions without signing certificates, an `*-unsigned.fpk` is produced for testing only.
 
 **Troubleshooting — a lot sent, 0 received, no online peers**: both sides show running, "sent" keeps growing but "received" stays 0 and "online peers" is `-`, which means packets leave but never arrive. Check in order: (1) the tunnel port is still held by a leftover relay instance — Windows lets several processes bind the same UDP port with `SO_REUSEADDR`, but only the first one receives; the tunnel port is now bound exclusively and a second instance fails with the offending process named, so on older builds just end the stray `broadcast_relay.py` / `--broadcast-daemon` process or restart the client; (2) Windows Firewall blocks inbound UDP — the relay adds the allow rule on start, and the page shows a one-click button plus the manual `netsh advfirewall firewall add rule ...` command when it lacks admin rights; (3) the shared secret differs, in which case "dropped" grows while "received" stays 0; (4) the peer never enabled the relay, so nothing answers the heartbeat.

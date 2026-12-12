@@ -245,10 +245,23 @@ class EasyTierVpnService : VpnService() {
             }
         }
 
-        builder.addDisallowedApplication(packageName)
-            .also {
-                DISALLOWED_APPS.forEach { app -> it.addDisallowedApplication(app) }
+        // 只有「全局接管」（0.0.0.0/0）时才需要把本应用排除出 VPN，避免隧道
+        // 自身的连接被卷进 TUN 成环。仅代理虚拟网段时必须保留本应用：否则本
+        // 进程内的广播中继连 172.16.x.x 都会被绕过 VPN，永远到不了对端——表现
+        // 就是「在线对端正常但搜不到摄像头」。
+        val fullTunnel = proxyCidrs.any { it == "0.0.0.0/0" || it == "::/0" }
+        if (fullTunnel) {
+            builder.addDisallowedApplication(packageName)
+            AppLogger.info(TAG, "createVpnInterface: full tunnel, excluding own package from VPN")
+        }
+        DISALLOWED_APPS.forEach { app ->
+            try {
+                builder.addDisallowedApplication(app)
+            } catch (e: Exception) {
+                AppLogger.debug(TAG, "createVpnInterface: skip disallowed app $app (${e.message})")
             }
+        }
+        builder
             .also {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val cm = getSystemService(ConnectivityManager::class.java)

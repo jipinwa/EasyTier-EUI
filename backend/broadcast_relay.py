@@ -77,6 +77,17 @@ DEFAULT_TUNNEL_PORT = 15999
 COMMON_MULTICAST_GROUPS = ['239.255.255.250', '224.0.0.251',
                            '224.0.0.252', '239.255.255.253']
 
+# 没有原始套接字时（Android / 非管理员 Windows）主动绑定的标准发现端口。
+# 内核会把本机发出的广播 / 组播回环给同样绑定该端口的 socket，这是无 root
+# 环境下唯一能抓到「本机搜索请求」的办法（否则只能看到发往本机的包）。
+FIXED_DISCOVERY_PORTS = [37020,   # 海康 SADP / 大华等私有发现协议
+                         3702,    # ONVIF / WS-Discovery
+                         1900,    # SSDP / UPnP
+                         5353,    # mDNS
+                         5355,    # LLMNR
+                         137, 138,  # NetBIOS 名称 / 数据报
+                         546]     # DHCPv6 客户端
+
 logger = logging.getLogger('broadcast-relay')
 
 
@@ -816,6 +827,9 @@ class RelayEngine:
             logger.warning(f'请手动执行（管理员 CMD）：{fw.get("command")}')
 
     def _start_raw(self):
+        if os.environ.get('ETBR_NO_RAW'):
+            self.raw_error = 'ETBR_NO_RAW=1，跳过原始套接字'
+            return
         self.raw_capture = RawCapture()
         if not self.raw_capture.socks:
             self.raw_error = self.raw_capture.error
@@ -831,7 +845,7 @@ class RelayEngine:
             ports = udp_listen_ports()
         except Exception as e:
             logger.debug(f'枚举 UDP 监听端口失败: {e}')
-            return
+            ports = set()
         occupied = set(self.port_socks) | set(self.dynamic_socks) | {
             self.tunnel_port, self.inject_port}
         for p in sorted(ports):
@@ -845,7 +859,29 @@ class RelayEngine:
                 logger.info(f'跟随 UDP {p}')
             except OSError as e:
                 logger.debug(f'跟随 UDP {p} 失败: {e}')
-        for p in [x for x in self.port_socks if x not in ports]:
+        # 没有原始套接字（Android / 非管理员）时，监听表里根本看不到别的 App
+        # 的端口（Android 10+ 的 /proc/net 只暴露本进程），必须主动绑定标准
+        # 发现端口：本机其它程序发出的 255.255.255.255 / 组播广播会被内核回
+        # 环给同样绑定该端口的 socket，这是无 root 环境下唯一的捕获途径。
+        keep = set()
+        if not self.raw_active:
+            for p in FIXED_DISCOVERY_PORTS:
+                if p in (self.tunnel_port, self.inject_port):
+                    continue
+                keep.add(p)
+                if p in self.port_socks:
+                    continue
+                if len(self.port_socks) >= MAX_PORT_SOCKETS:
+                    break
+                try:
+                    s = self._make_udp(p, join_groups=True)
+                    self._register(s, Ctx('port', p))
+                    self.port_socks[p] = s
+                    logger.info(f'固定发现端口 UDP {p}')
+                except OSError as e:
+                    # 端口被别的程序独占时下一轮再试
+                    logger.debug(f'固定发现端口 UDP {p} 暂不可用: {e}')
+        for p in [x for x in self.port_socks if x not in ports and x not in keep]:
             self._unregister(self.port_socks[p])
 
     def stop(self):

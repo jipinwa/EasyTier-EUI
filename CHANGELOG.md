@@ -1,4 +1,6 @@
 ## 
+- 修复：【广播】Linux / fnOS 端「转发对端」恒为空：EasyTier 节点列表返回的 ipv4 带 `/24` 前缀（如 `172.16.100.2/24`），被 IP 校验直接丢弃，导致不转发也不发心跳，另一端表现为「在线对端为空 / 已收到 0」
+- 修复：【广播】Android 端「在线对端正常但搜不到设备」：无 root 时改为一律绑定标准发现端口（37020 SADP、3702 ONVIF、1900、5353、5355、137/138、546），本机其它 App 发出的广播/组播由内核回环给同端口 socket 后捕获；同时非全局代理模式下不再把本应用排除出 VPN，否则中继连 172.16.x.x 都会绕过隧道
 - 修复：【广播】Windows 端「在线对端正常但搜不到设备（海康 SADP / ONVIF 等）」：Windows 原始套接字默认只收发往本机的包，本机发出的搜索广播/组播抓不到，现为每块网卡开启混杂模式（SIO_RCVALL，仅 UDP）捕获出站副本
 - 修复：【广播】隧道端口被残留实例占用时只能发不能收（页面「已收到 0」、在线对端为空）：隧道端口改为独占绑定，第二个实例启动即报错并给出占用进程
 - 新增：【广播】启动时自动放行 Windows 防火墙入站 UDP 隧道端口（netsh，失败回退 PowerShell），页面提供一键放行按钮与手动命令
@@ -14,7 +16,9 @@
 - 优化：【广播】已找到对端但未收到隧道包时，页面明确提示去对端设备启用中继并核对端口 / 密钥
 - 优化：【广播】对端列表为空的一端，收到隧道包后会动态学习对端并回一次心跳：节点列表拿不到也不影响双向可见与转发
 ----
+- Fixed: 【Broadcast】On Linux / fnOS "forward peers" stayed empty: the EasyTier node list returns ipv4 with a `/24` suffix (e.g. `172.16.100.2/24`), which failed IP validation and was dropped — no forwarding, no heartbeat, and the other side saw "no online peers / 0 received"
 - Fixed: 【Broadcast】On Windows "online peers look fine but no device is discovered" (Hikvision SADP / ONVIF etc.): a Windows raw socket only receives packets addressed to the host, so the broadcast / multicast search requests sent by local tools were never captured; every interface now runs in promiscuous mode (SIO_RCVALL, UDP only) to capture the outbound copy
+- Fixed: 【Broadcast】On Android "online peers look fine but no device is discovered": without root the relay now always binds the standard discovery ports (37020 SADP, 3702 ONVIF, 1900, 5353, 5355, 137/138, 546) so the kernel loops locally sent broadcast / multicast back to the socket and it can be captured; and the app is no longer excluded from the VPN unless the tunnel proxies 0.0.0.0/0, otherwise the relay's own packets to 172.16.x.x bypass the tunnel entirely
 - Fixed: 【Broadcast】When the tunnel port was still held by a leftover relay instance, the relay could only send and never receive ("0 received", empty online peers): the tunnel port is now bound exclusively, so a second instance fails loudly and names the process holding the port
 - New: 【Broadcast】The tunnel port inbound UDP is allowed through Windows Firewall automatically on start (netsh, falling back to PowerShell), with a one-click button and a manual command hint on the page
 - Improved: 【Broadcast】A failed relay start no longer reports "started"; the real reason from the daemon log (e.g. port in use) is surfaced on the page
