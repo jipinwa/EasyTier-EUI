@@ -787,14 +787,9 @@ class RelayEngine:
             # 不写 status.json：另一个实例可能正在用同一个状态文件
             raise
         self._register(self.tunnel_sock, Ctx('tunnel', self.tunnel_port))
-        self.vpn_bind = android_bind_tunnel_socket(self.tunnel_sock)
-        if self.vpn_bind == 'excluded-by-vpn':
-            self.last_error = ('本应用被 EasyTier 排除在 VPN 之外（全局代理模式），中继无法访问虚拟网段；'
-                              '请在 EasyTier 配置里把代理网段改为「仅虚拟网段」，或关闭全局代理')
-            logger.error(self.last_error)
-        elif self.vpn_bind == 'no-vpn-network':
-            self.last_error = '未检测到 VPN 网络：请先在 EasyTier 里连接网络，再启动广播中继'
-            logger.warning(self.last_error)
+        # 不要把这个 socket 绑到 VPN 的 Network：本应用是被排除出 VPN 的，
+        # 绑上去之后发包会稳定 EPERM；保持默认网络反而能经虚拟网卡到达 172.16.x.x
+        self.vpn_bind = ''
         self.inject_sock = self._make_udp(0)
         self._join_groups(self.inject_sock)
         try:
@@ -1129,8 +1124,7 @@ class RelayEngine:
             return
         self.tunnel_sock = new
         self._register(new, Ctx('tunnel', self.tunnel_port))
-        self.vpn_bind = android_bind_tunnel_socket(new)
-        logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}，vpn={self.vpn_bind or "-"}）')
+        logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}）')
 
     def _send_raw(self, peer: str, packet: bytes, count_rate: bool = True):
         if self.tunnel_sock is None:

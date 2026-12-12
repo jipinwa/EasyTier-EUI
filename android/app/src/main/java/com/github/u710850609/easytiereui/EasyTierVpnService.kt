@@ -245,16 +245,13 @@ class EasyTierVpnService : VpnService() {
             }
         }
 
-        // 只有「全局接管」（0.0.0.0/0）时才需要把本应用排除出 VPN，避免隧道
-        // 自身的连接被卷进 TUN 成环。仅代理虚拟网段时必须保留本应用：否则本
-        // 进程内的广播中继连 172.16.x.x 都会被绕过 VPN，永远到不了对端——表现
-        // 就是「在线对端正常但搜不到摄像头」。
+        // 本应用必须排除在 VPN 之外：既避免隧道自身的连接被卷进 TUN 成环，也是
+        // 广播中继能发包的前提。实测「把本应用放进 VPN」后，中继往 172.16.x.x
+        // 发送会稳定返回 EPERM；保持排除时收发都正常。
         val fullTunnel = proxyCidrs.any { it == "0.0.0.0/0" || it == "::/0" }
         App.easyTierVpnFullTunnel = fullTunnel
-        if (fullTunnel) {
-            builder.addDisallowedApplication(packageName)
-            AppLogger.info(TAG, "createVpnInterface: full tunnel, excluding own package from VPN")
-        }
+        builder.addDisallowedApplication(packageName)
+        AppLogger.info(TAG, "createVpnInterface: own package excluded from VPN (fullTunnel=$fullTunnel)")
         DISALLOWED_APPS.forEach { app ->
             try {
                 builder.addDisallowedApplication(app)
