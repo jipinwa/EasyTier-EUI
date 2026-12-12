@@ -133,6 +133,30 @@ def _valid_ipv4(value: str) -> bool:
 _CGNAT = ipaddress.ip_network('100.64.0.0/10')
 
 
+def android_bind_tunnel_socket(sock) -> str:
+    """安卓：把隧道 socket 显式绑到当前 VPN 网络。
+
+    安卓 socket 默认锁在「创建时的默认网络」；EasyTier 每次重建虚拟网卡都会换默认
+    网络，旧 socket 再往 172.16.x.x 发送会被 netd 拒绝（EPERM）。绑定到 VPN 的
+    Network 后只要网络还在就一直可发；同时把「是否被排除在 VPN 外」暴露出来。
+    """
+    try:
+        from java import jclass          # 仅 Chaquopy 环境存在
+    except Exception:
+        return ''
+    try:
+        MainActivity = jclass('com.github.u710850609.easytiereui.MainActivity')
+        msg = str(MainActivity.bindSocketToVpn(sock.fileno()))
+    except Exception as e:
+        logger.warning(f'绑定 VPN 网络失败: {e}')
+        return f'error: {e}'
+    if msg != 'ok':
+        logger.warning(f'隧道 socket 未绑定到 VPN 网络: {msg}')
+    else:
+        logger.info('隧道 socket 已绑定到 VPN 网络')
+    return msg
+
+
 def is_private_ip(ip: str) -> bool:
     """局域网地址判定：用于过滤 DNS 等公网单播流量，避免污染设备列表。"""
     try:
@@ -627,6 +651,7 @@ class RelayEngine:
         self.raw_active = False
         self.raw_error = ''
         self.firewall = {}
+        self.vpn_bind = ''               # 安卓：隧道 socket 绑定 VPN 网络的结果
         self._last_sock_rebuild = 0.0   # 隧道 socket 重建节流（安卓 VPN 重建后句柄失效）
 
         self.dedup = OrderedDict()
@@ -749,6 +774,14 @@ class RelayEngine:
             # 不写 status.json：另一个实例可能正在用同一个状态文件
             raise
         self._register(self.tunnel_sock, Ctx('tunnel', self.tunnel_port))
+        self.vpn_bind = android_bind_tunnel_socket(self.tunnel_sock)
+        if self.vpn_bind == 'excluded-by-vpn':
+            self.last_error = ('本应用被 EasyTier 排除在 VPN 之外（全局代理模式），中继无法访问虚拟网段；'
+                              '请在 EasyTier 配置里把代理网段改为「仅虚拟网段」，或关闭全局代理')
+            logger.error(self.last_error)
+        elif self.vpn_bind == 'no-vpn-network':
+            self.last_error = '未检测到 VPN 网络：请先在 EasyTier 里连接网络，再启动广播中继'
+            logger.warning(self.last_error)
         self.inject_sock = self._make_udp(0)
         self._join_groups(self.inject_sock)
         try:
@@ -1064,7 +1097,8 @@ class RelayEngine:
         try:
             self.tunnel_sock = self._make_udp(self.tunnel_port, exclusive=True)
             self._register(self.tunnel_sock, Ctx('tunnel', self.tunnel_port))
-            logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}）')
+            self.vpn_bind = android_bind_tunnel_socket(self.tunnel_sock)
+            logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}，vpn={self.vpn_bind or "-"}）')
         except OSError as e:
             logger.warning(f'重建隧道 socket 失败: {e}')
 
@@ -1340,6 +1374,7 @@ class RelayEngine:
             'peers_auto': bool(self.peers_file),
             'learned_peers': sorted(self.learned_peers),
             'peers_online': sorted(self.peers_online),
+            'vpn_bind': self.vpn_bind,
             'stats': dict(self.stats),
             'devices': list(self.devices.values()),
             'last_error': self.last_error,

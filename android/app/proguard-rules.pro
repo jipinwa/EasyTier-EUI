@@ -28,6 +28,7 @@
     public *** setIgnoreSslErrors(...);
     public *** acquireMulticastLock();
     public *** releaseMulticastLock();
+    public *** bindSocketToVpn(int);
 }
 -keep class com.github.u710850609.easytiereui.EasyTierManager {
     public *** startVpn(...);

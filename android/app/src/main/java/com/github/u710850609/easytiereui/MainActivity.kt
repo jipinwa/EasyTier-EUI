@@ -59,6 +59,56 @@ class MainActivity : AppCompatActivity() {
 
         private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
+        /**
+         * 把 Python 侧的 socket 显式绑到当前的 VPN 网络。
+         *
+         * 安卓的 socket 默认跟随「创建时的默认网络」；EasyTier 每次重建虚拟网卡都会换掉
+         * 默认网络，旧 socket 再往 172.16.x.x 发送就会被 netd 拒绝（EPERM）。显式绑定到
+         * VPN 的 Network 之后，只要该网络还在，发送就一直有效。
+         *
+         * 返回一句人话，Python 侧会写进中继日志与状态：
+         *   ok / no-vpn-network / excluded-by-vpn / error: ...
+         */
+        @JvmStatic
+        fun bindSocketToVpn(fd: Int): String {
+            return try {
+                val context = App.instance ?: return "no-context"
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                        as? android.net.ConnectivityManager ?: return "no-connectivity-manager"
+                val vpnNetworks = cm.allNetworks.filter { net ->
+                    cm.getNetworkCapabilities(net)
+                        ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+                if (vpnNetworks.isEmpty()) return "no-vpn-network"
+                // 复制一份 fd 再包成 ParcelFileDescriptor，避免误关 Python 的 socket
+                val pfd = android.os.ParcelFileDescriptor.fromFd(android.system.Os.dup(fd))
+                try {
+                    var lastError = ""
+                    for (net in vpnNetworks) {
+                        try {
+                            net.bindSocket(pfd.fileDescriptor)
+                            AppLogger.info(TAG, "bindSocketToVpn: ok on ${net}")
+                            return "ok"
+                        } catch (t: SecurityException) {
+                            AppLogger.warn(TAG, "bindSocketToVpn: excluded by VPN (${t.message})")
+                            return "excluded-by-vpn"
+                        } catch (t: Throwable) {
+                            lastError = "${t.javaClass.simpleName}: ${t.message}"
+                        }
+                    }
+                    "error: $lastError"
+                } finally {
+                    try {
+                        pfd.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            } catch (t: Throwable) {
+                AppLogger.warn(TAG, "bindSocketToVpn failed: ${t.message}")
+                "error: ${t.javaClass.simpleName}: ${t.message}"
+            }
+        }
+
         /** 广播中继需要收组播/广播帧：Wi-Fi 驱动默认把这些帧过滤掉，必须持有组播锁。 */
         @JvmStatic
         fun acquireMulticastLock(): Boolean {
