@@ -834,6 +834,7 @@ export default {
     autoPeersHint: "Peers werden automatisch erkannt – nichts einzutragen; Broadcasts gehen an alle Knoten im selben virtuellen Netz",
     forwardPeers: "Weiterleitungs-Peers",
     noPeersAuto: "warte auf Knotenliste…",
+    noPeersWarn: "Keine weiteren Knoten gefunden: EasyTier-Peers müssen verbunden sein und beide Seiten denselben Tunnel-Port und dasselbe Secret verwenden",
     noLogs: "Noch kein Protokoll"
   }
 }

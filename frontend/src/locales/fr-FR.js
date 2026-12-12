@@ -835,6 +835,7 @@ export default {
     autoPeersHint: "Les pairs sont découverts automatiquement — rien à saisir ; les diffusions vont à tous les nœuds du même réseau virtuel",
     forwardPeers: "Pairs de transfert",
     noPeersAuto: "en attente de la liste des nœuds…",
+    noPeersWarn: "Aucun autre nœud détecté : vérifiez qu’EasyTier est connecté et que le port de tunnel et le secret sont identiques des deux côtés",
     noLogs: "Aucun journal"
   }
 }

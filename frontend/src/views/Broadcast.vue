@@ -113,6 +113,9 @@
         <var-chip v-for="ip in (status.peers || [])" :key="ip" size="mini" plain type="primary">{{ ip }}</var-chip>
         <span v-if="!(status.peers || []).length" class="empty-hint">{{ $t('broadcast.noPeersAuto') }}</span>
       </div>
+      <div v-if="running && !(status.peers || []).length" class="peer-warn">
+        {{ $t('broadcast.noPeersWarn') }}
+      </div>
       <div class="meta-row">
         <span>{{ $t('broadcast.peersOnline') }}:</span>
         <var-chip v-for="ip in (status.peers_online || [])" :key="ip" size="mini" plain type="success">{{ ip }}</var-chip>
@@ -463,6 +466,13 @@ onBeforeUnmount(() => statusPoller.stop())
 .empty-hint {
   font-size: 13px;
   color: var(--color-text-secondary);
+}
+
+.peer-warn {
+  margin: 2px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-warning);
 }
 
 .stat-grid {

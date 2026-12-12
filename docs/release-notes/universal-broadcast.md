@@ -32,7 +32,7 @@ EasyTier 是 TUN 三层隧道，`255.255.255.255` 广播、子网定向广播与
 
 ## 说明
 
-- 该页面在 Windows / Linux / macOS / fnOS 提供；Android 版本受系统权限与 VPN 服务限制，暂不提供
+- 该页面在 Windows / Linux / macOS / fnOS / Android 提供；Android 上中继运行在应用进程内的线程里（不起子进程），无需 root，低端口（<1024）可能因系统权限无法跟随
 - Windows 建议以管理员运行以启用原始套接字捕获；否则走端口跟随，可能与发现工具争抢端口
 - 通过 GitHub Actions 自行构建 fnOS 包时，如未配置签名证书会产出 `*-unsigned.fpk`（仅供测试，正式安装请使用签名版本）
 
@@ -50,6 +50,6 @@ EasyTier uses a TUN (layer-3) tunnel, so `255.255.255.255` broadcasts, subnet-di
 
 **Simplified**: configuration is down to four items — enable, start with app, tunnel port (15999), shared secret. Peers are discovered automatically from the EasyTier node list and broadcasts are forwarded to every node in the same virtual network. Protocol presets, capture modes, custom / excluded ports, rate limit, device role, interface selection and source spoofing are gone; old config files are read safely (unknown fields ignored).
 
-Usage: join both ends to the same virtual network and open the Broadcast page, keep the same secret and tunnel port, fill in each other's virtual IP, then start. To actually reach a discovered device, enable Subnet Proxy on the device side.
+Usage: join both ends to the same virtual network and open the Broadcast page, keep the same secret and tunnel port, then enable the relay — peer nodes are discovered from the EasyTier node list automatically, no IP to enter. To actually reach a discovered device, enable Subnet Proxy on the device side.
 
-Notes: available on Windows / Linux / macOS / fnOS; Android is not supported (system permission and VPN service limits). When building the fnOS package via GitHub Actions without signing certificates, an `*-unsigned.fpk` is produced for testing only.
+Notes: available on Windows / Linux / macOS / fnOS / Android. On Android the relay runs in a thread inside the app process (no subprocess, no root); ports below 1024 may not be followable due to system permissions. When building the fnOS package via GitHub Actions without signing certificates, an `*-unsigned.fpk` is produced for testing only.

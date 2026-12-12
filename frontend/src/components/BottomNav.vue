@@ -165,7 +165,9 @@ const handleSubMenuClick = (key) => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 8px 16px;
+  padding: 8px 10px;
+  min-width: 0;
+  flex: 1 1 0;
   cursor: pointer;
   color: var(--color-on-surface-variant);
   transition: all 0.2s;
@@ -178,6 +180,10 @@ const handleSubMenuClick = (key) => {
 .nav-label {
   font-size: 12px;
   font-weight: 500;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nav-icon {

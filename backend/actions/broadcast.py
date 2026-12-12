@@ -31,6 +31,11 @@ _peer_thread = None
 _peer_lock = threading.Lock()
 _PEER_SYNC_INTERVAL = 5.0
 
+# Android（Chaquopy）不能 fork 子进程，中继直接在 Web 服务进程内的线程里跑
+_inline_engine = None
+_inline_thread = None
+_inline_lock = threading.Lock()
+
 
 def _dir() -> str:
     return os.path.join(run_configs.data_dir(), 'broadcast')
@@ -102,9 +107,68 @@ def _pm() -> process_util.ProcessManager:
     return process_util.ProcessManager(_pid_file())
 
 
+def _inline_alive() -> bool:
+    with _inline_lock:
+        t = _inline_thread
+    return bool(t is not None and t.is_alive())
+
+
+def _is_running() -> bool:
+    if run_configs.IS_ANDROID:
+        return _inline_alive()
+    return _pm().status()
+
+
+def _run_engine(cfg: dict):
+    """Android：在当前进程的线程里跑中继引擎。"""
+    global _inline_engine
+    engine = None
+    try:
+        engine = broadcast_relay.RelayEngine(cfg)
+        with _inline_lock:
+            _inline_engine = engine
+        engine.run()
+    except Exception as e:
+        logger.exception(f'广播中继线程异常: {e}')
+    finally:
+        with _inline_lock:
+            _inline_engine = None
+
+
+def _start_inline(cfg: dict) -> dict:
+    global _inline_thread
+    if _inline_alive():
+        return {'success': True, 'already_running': True}
+    t = threading.Thread(target=_run_engine, args=(cfg,), daemon=True,
+                         name='broadcast-relay')
+    with _inline_lock:
+        _inline_thread = t
+    t.start()
+    for _ in range(30):
+        if _read_status().get('running'):
+            break
+        time.sleep(0.1)
+    return {'success': True, 'status': status()}
+
+
+def _stop_inline():
+    with _inline_lock:
+        engine = _inline_engine
+        t = _inline_thread
+    if engine is not None:
+        try:
+            engine.stop()
+        except Exception as e:
+            logger.debug(f'停止内嵌中继失败: {e}')
+    if t is not None and t.is_alive() and t is not threading.current_thread():
+        t.join(timeout=3)
+
+
 def _daemon_cmd() -> list:
     """PyInstaller 打包模式复用主 exe 的 --broadcast-daemon 入口；
     开发模式与 CGI（飞牛 / Docker-CGI）直接运行 backend/broadcast_relay.py。"""
+    if run_configs.IS_ANDROID:
+        return []
     if getattr(sys, 'frozen', False):
         return [sys.executable, '--broadcast-daemon', '--config', _config_file()]
     return [sys.executable, os.path.join(_BACKEND_DIR, 'broadcast_relay.py'),
@@ -157,15 +221,15 @@ def _validate(data: dict) -> dict:
 # ------------------------------------------------------------------ API
 def get_config(params=None, *args, **kwargs):
     cfg = _load_config()
-    # 页面打开时确保节点列表同步线程在跑（CGI 模式没有常驻启动钩子）
+    # 页面打开时确保节点列表同步线程在跑（CGI / Android 没有常驻启动钩子）
     if cfg.get('enabled'):
         _ensure_peer_sync()
-    if run_configs.get_run_mode() != 0 and cfg.get('autostart'):
+    if cfg.get('autostart') and cfg.get('enabled') and not _is_running():
         start_enable()
     return {
         'config': cfg,
         'status': status(),
-        'platform': sys.platform,
+        'platform': 'android' if run_configs.IS_ANDROID else sys.platform,
         'default_secret': broadcast_relay.DEFAULT_SECRET,
         'version': broadcast_relay.VERSION,
         'raw_capable': _raw_capable(),
@@ -176,7 +240,7 @@ def save_config(data=None, *args, **kwargs):
     cfg = _validate(data or {})
     _save_config(cfg)
     restarted = False
-    if _pm().status() and cfg.get('enabled'):
+    if _is_running() and cfg.get('enabled'):
         stop()
         start()
         restarted = True
@@ -194,10 +258,37 @@ def _raw_capable() -> bool:
         return False
 
 
+def _is_local_item(item: dict) -> bool:
+    """节点列表里的「本机」条目：cost 为 Local / 0。"""
+    cost = item.get('cost')
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+        return cost == 0
+    return str(cost or '').strip().lower() == 'local'
+
+
+def _self_identity(profiles: list, items_by_profile: dict):
+    """从各 profile 的节点列表提取本机虚拟 IP 与 peer_id，用于排除自身。"""
+    ips, ids = set(), set()
+    for pf in profiles:
+        for item in items_by_profile.get(pf) or []:
+            if not _is_local_item(item):
+                continue
+            ip = str(item.get('ipv4') or '').strip()
+            if ip:
+                ips.add(ip)
+            pid = str(item.get('id') or '').strip()
+            if pid:
+                ids.add(pid)
+    try:
+        ips |= {x for x in broadcast_relay.local_ipv4s() if x}
+    except Exception:
+        pass
+    return ips, ids
+
+
 def _collect_peer_items(profile: str = None) -> list:
     """从 EasyTier 节点列表取出所有对端虚拟 IP（本机 / 公共共享节点除外）。"""
     from actions import monitor, configs as configs_action
-    result = []
     if profile:
         profiles = [profile]
     else:
@@ -205,22 +296,31 @@ def _collect_peer_items(profile: str = None) -> list:
             status = configs_action.list_config_status()
         except Exception as e:
             logger.debug(f'读取配置列表失败: {e}')
-            return result
+            return []
         running = [p['profile'] for p in status if p.get('running')]
         profiles = running or [p['profile'] for p in status]
-    seen = set()
+
+    items_by_profile = {}
     for pf in profiles:
         try:
-            items = monitor.list({'profile': pf, 'proxy_info': 'false'}) or []
+            items_by_profile[pf] = monitor.list({'profile': pf, 'proxy_info': 'false'}) or []
         except Exception as e:
             logger.debug(f'读取节点列表失败 {pf}: {e}')
-            continue
+
+    self_ips, self_ids = _self_identity(profiles, items_by_profile)
+
+    result, seen = [], set()
+    for pf, items in items_by_profile.items():
         for item in items:
             ip = str(item.get('ipv4') or '').strip()
             if not ip or ip in seen or not _valid_ip(ip):
                 continue
-            if str(item.get('cost', '')) == 'Local' or item.get('peer_uri'):
-                continue  # 本机 / 公共共享节点不需要转发
+            if _is_local_item(item) or ip in self_ips:
+                continue  # 本机条目：绝不能当成转发目标
+            if str(item.get('id') or '').strip() in self_ids:
+                continue
+            if item.get('peer_uri'):
+                continue  # 公共共享节点只做中转，不作为转发目标
             seen.add(ip)
             result.append({'ip': ip, 'hostname': item.get('hostname') or '', 'profile': pf})
     return result
@@ -230,9 +330,28 @@ def _collect_peers() -> list:
     return [x['ip'] for x in _collect_peer_items()]
 
 
+def _filter_peers(peers: list) -> list:
+    """剔除非法地址与本机地址，避免把广播转发给自己。"""
+    try:
+        local = broadcast_relay.local_ipv4s()
+    except Exception:
+        local = set()
+    clean = []
+    for p in peers:
+        p = str(p).strip()
+        if not p or p in clean or p in local:
+            continue
+        if p.startswith('127.') or p in ('0.0.0.0', '255.255.255.255'):
+            continue
+        if not _valid_ip(p):
+            continue
+        clean.append(p)
+    return clean
+
+
 def _write_peers(peers: list):
     os.makedirs(_dir(), exist_ok=True)
-    data = {'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'peers': list(peers)}
+    data = {'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'peers': _filter_peers(peers)}
     tmp = _peers_file() + '.tmp'
     try:
         with open(tmp, 'w', encoding='utf-8') as f:
@@ -248,7 +367,7 @@ def _peer_sync_loop():
     while True:
         try:
             cfg = _load_config()
-            if _pm().status() or cfg.get('enabled'):
+            if _is_running() or cfg.get('enabled'):
                 peers = _collect_peers()
                 if peers != last:
                     _write_peers(peers)
@@ -278,8 +397,7 @@ def start(params=None, *args, **kwargs):
     if not cfg.get('enabled'):
         raise HttpException(get_message('broadcast.not_enabled'))
     _save_config(cfg)
-    pm = _pm()
-    if pm.status():
+    if _is_running():
         return {'success': True, 'already_running': True}
     # 先落一次节点列表，避免中继刚启动时没有可转发目标
     try:
@@ -287,10 +405,12 @@ def start(params=None, *args, **kwargs):
     except Exception as e:
         logger.debug(f'启动前同步节点列表失败: {e}')
     _ensure_peer_sync()
+    if run_configs.IS_ANDROID:
+        return _start_inline(cfg)
     cmd = _daemon_cmd()
     logger.info(f'启动广播中继: {cmd}')
     try:
-        pm.start(cmd, wait_seconds=1)
+        _pm().start(cmd, wait_seconds=1)
     except Exception as e:
         raise HttpException(get_message('broadcast.start_failed', error=str(e)))
     for _ in range(10):
@@ -301,7 +421,10 @@ def start(params=None, *args, **kwargs):
 
 
 def stop(params=None, *args, **kwargs):
-    _pm().stop(timeout=3)
+    if run_configs.IS_ANDROID:
+        _stop_inline()
+    else:
+        _pm().stop(timeout=3)
     st = _read_status()
     st['running'] = False
     try:
@@ -315,9 +438,9 @@ def stop(params=None, *args, **kwargs):
 def status(params=None, *args, **kwargs):
     cfg = _load_config()
     st = _read_status()
-    st['running'] = _pm().status()
+    st['running'] = _is_running()
     st['config'] = {'enabled': cfg.get('enabled'), 'autostart': cfg.get('autostart')}
-    st['platform'] = sys.platform
+    st['platform'] = 'android' if run_configs.IS_ANDROID else sys.platform
     return st
 
 
@@ -345,7 +468,7 @@ def start_enable(params=None, *args, **kwargs):
         cfg = _load_config()
         if cfg.get('enabled'):
             _ensure_peer_sync()
-        if cfg.get('autostart') and cfg.get('enabled') and not _pm().status():
+        if cfg.get('autostart') and cfg.get('enabled') and not _is_running():
             logger.info('自启广播中继')
             start()
     except Exception as e:

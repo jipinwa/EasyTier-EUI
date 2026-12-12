@@ -951,6 +951,7 @@ export default {
     autoPeersHint: "Peers are discovered automatically — nothing to fill in; broadcasts go to every node in the same virtual network",
     forwardPeers: "Forwarding peers",
     noPeersAuto: "waiting for node list…",
+    noPeersWarn: "No other nodes found: make sure EasyTier peers are connected and both sides use the same tunnel port and secret",
     noLogs: "No log yet"
   }
 }

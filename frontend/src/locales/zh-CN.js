@@ -953,6 +953,7 @@ export default {
     autoPeersHint: "对端自动发现：无需填写，运行时自动转发到同一虚拟网内的全部节点",
     forwardPeers: "转发对端",
     noPeersAuto: "等待节点列表…",
+    noPeersWarn: "未发现其他节点：请确认两端 EasyTier 已互相连通，且隧道端口与共享密钥一致",
     noLogs: "暂无日志"
   }
 }

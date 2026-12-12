@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -114,6 +115,20 @@ def _valid_ipv4(value: str) -> bool:
         return isinstance(ipaddress.ip_address(str(value)), ipaddress.IPv4Address)
     except ValueError:
         return False
+
+
+_CGNAT = ipaddress.ip_network('100.64.0.0/10')
+
+
+def is_private_ip(ip: str) -> bool:
+    """局域网地址判定：用于过滤 DNS 等公网单播流量，避免污染设备列表。"""
+    try:
+        addr = ipaddress.ip_address(str(ip))
+    except ValueError:
+        return False
+    if addr.version != 4 or addr.is_loopback:
+        return False
+    return bool(addr.is_private or addr.is_link_local or addr in _CGNAT)
 
 
 def local_ipv4s() -> set:
@@ -351,7 +366,9 @@ class Tunnel:
         self.secret = (cfg.get('secret') or DEFAULT_SECRET).encode('utf-8')
         self.key = hashlib.sha256(self.secret).digest()
         self.node_id = hashlib.blake2b(
-            (cfg.get('node_id') or socket.gethostname() + str(os.getpid())).encode(),
+            (cfg.get('node_id') or
+             '%s|%s|%s' % (socket.gethostname(), os.getpid(),
+                           os.urandom(4).hex())).encode(),
             digest_size=8).digest()
         self.seq = 0
 
@@ -441,6 +458,8 @@ class RelayEngine:
         self.last_peers_check = 0.0
         self.last_remote_discovery = 0.0
         self.started_at = time.strftime('%Y-%m-%d %H:%M:%S')
+        self.stop_event = threading.Event()
+        self._closed = False
 
     # ------------------------------------------------------------ socket
     def _make_udp(self, port: int, join_groups: bool = False) -> socket:
@@ -558,14 +577,21 @@ class RelayEngine:
             logger.debug(f'读取节点列表失败: {e}')
             return
         self._peers_mtime = mtime
-        peers = []
+        peers, ignored = [], 0
         for p in data.get('peers') or []:
             p = str(p).strip()
-            if p and p not in peers:
-                peers.append(p)
+            if not p or p in peers:
+                continue
+            # 绝不能把本机地址当成对端：否则会把广播发给自己，看起来像「自己上线」
+            if p in self.local_ips or p.startswith('127.') or p in ('0.0.0.0', '255.255.255.255'):
+                ignored += 1
+                continue
+            peers.append(p)
+        if ignored:
+            logger.debug(f'节点列表中有 {ignored} 个本机地址已忽略')
         if peers != self.peers:
             self.peers = peers
-            logger.info(f'对端列表已更新（{len(peers)} 个）: {peers}')
+            logger.info(f'对端列表已更新（{len(peers)} 个）: {peers or "(无其他节点)"}')
 
     def _start_raw(self):
         self.raw_capture = RawCapture()
@@ -600,6 +626,10 @@ class RelayEngine:
             self._unregister(self.port_socks[p])
 
     def stop(self):
+        if self._closed:
+            return
+        self._closed = True
+        self.stop_event.set()
         for s in list(self.sockets.keys()):
             self._unregister(s)
         for s in (self.inject_sock,):
@@ -620,10 +650,9 @@ class RelayEngine:
 
     def run(self):
         import signal
-        stop_event = threading.Event()
 
         def _on_signal(signum, frame):
-            stop_event.set()
+            self.stop_event.set()
         for sig in ('SIGINT', 'SIGTERM'):
             try:
                 signal.signal(getattr(signal, sig), _on_signal)
@@ -632,7 +661,7 @@ class RelayEngine:
 
         try:
             self.start()
-            while not stop_event.is_set():
+            while not self.stop_event.is_set():
                 try:
                     for key, _ in self.sel.select(0.5):
                         ctx = key.data
@@ -744,6 +773,8 @@ class RelayEngine:
     def _send_message(self, peer: str, msg_type: int, origin_node: bytes,
                       src_ip: str, src_port: int, dst_ip: str, dst_port: int, payload: bytes):
         """发送一条逻辑消息；超过隧道 MTU 时自动分片。"""
+        if peer in self.local_ips:
+            return  # 兜底：绝不把中继包发给本机
         if len(payload) <= MAX_PAYLOAD:
             self._send_raw(peer, self.tunnel.pack(
                 msg_type, origin_node, src_ip, src_port, dst_ip, dst_port, payload))
@@ -803,7 +834,12 @@ class RelayEngine:
             self._handle_local(payload, (pkt['src_ip'], pkt['src_port']),
                               Ctx('raw', pkt['dst_port']), dst_ip=pkt['dst_ip'])
         elif pkt['dst_ip'] in self.local_ips and pkt['src_ip'] not in self.local_ips:
-            # 广播探测触发的单播应答，端口跟随模式看不到，只有 raw 能感知
+            # 广播探测触发的单播应答，端口跟随模式看不到，只有 raw 能感知。
+            # DNS / NTP 等公网单播与局域网发现无关，一律忽略；没有远端搜索时也不回传。
+            if not is_private_ip(pkt['src_ip']):
+                return
+            if _now() - self.last_remote_discovery > RESPONSE_WINDOW:
+                return
             if not self._seen(('raw-uni', _hash8(payload), pkt['src_port']), ttl=2.0):
                 self._relay_response(payload, pkt['src_ip'], pkt['src_port'], pkt['dst_port'])
 
@@ -844,6 +880,8 @@ class RelayEngine:
             logger.debug(f'回传设备应答 {src_ip}:{src_port} -> {node_id.hex()[:8]}')
 
     def _record_device(self, ip: str, src_port: int, dst_port: int):
+        if not is_private_ip(ip):
+            return  # 公网单播（DNS 等）不是局域网设备
         key = f'{ip}:{dst_port}'
         self.devices[key] = {
             'ip': ip, 'src_port': src_port, 'port': dst_port,
@@ -863,6 +901,10 @@ class RelayEngine:
             return
         msg = self.tunnel.unpack(data)
         if msg is None:
+            self.stats['dropped'] += 1
+            return
+        if msg['node_id'] == self.tunnel.node_id:
+            # 自己发出的包被系统回环回来（例如对端列表拿到的是本机地址），不计在线
             self.stats['dropped'] += 1
             return
         self.peers_online[peer_ip] = _now()

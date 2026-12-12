@@ -3,11 +3,17 @@
 - 优化：【广播】配置精简为 4 项（开关 / 自启 / 隧道端口 / 共享密钥），去掉协议预设、捕获模式、端口清单、排除端口、限速、角色选择等选项
 - 优化：【广播】对端全自动：运行时读取 EasyTier 节点列表，把广播转发给同一虚拟网内的全部节点，不再需要填写对端虚拟 IP
 - 优化：【广播】捕获方式自动选择：有管理员 / root 时用原始套接字抓取全部广播（含广播触发的单播应答），否则自动退回端口跟随
+- 修复：【广播】自动发现对端时把本机地址当成对端，导致「转发对端」显示自己、在线对端为空、广播只在本机打转
+- 修复：【广播】设备列表被 DNS 等公网单播响应污染（出现 114.114.114.114 之类地址）
+- 新增：【广播】Android 端开放「广播」页面，中继在应用进程内线程运行，无需额外进程或 root
 ----
 - New: 【Broadcast】Universal UDP broadcast relay: relays all UDP broadcast / multicast across the virtual network, covering camera search, ONVIF, SSDP/UPnP, mDNS, LLMNR, NetBIOS, printers, casting, smart home, LAN games and more, with no protocol distinction
 - Improved: 【Broadcast】Configuration reduced to 4 items (enable / autostart / tunnel port / shared secret); protocol presets, capture modes, port lists, exclusions, rate limit and role selection removed
 - Improved: 【Broadcast】Peers are fully automatic: the relay reads the EasyTier node list and forwards broadcasts to every node in the same virtual network — no peer IPs to enter
 - Improved: 【Broadcast】Capture method chosen automatically: raw sockets capture all broadcasts (including unicast replies to broadcasts) when admin / root, otherwise falls back to UDP port following
+- Fixed: 【Broadcast】Peer auto-discovery could pick up the local address, so "Forward peers" showed the device itself, online peers stayed empty and broadcasts looped locally
+- Fixed: 【Broadcast】Device list was polluted by public unicast replies such as DNS (114.114.114.114 and friends)
+- New: 【Broadcast】Broadcast page is now available on Android; the relay runs inside the app process, no extra process or root required
 ----
 - 新增：新增配置项：自动获取公网IPv6、共享公网IPv6子网、公网IPv6子网前缀
 - 优化：分享网络配置，支持识别混合自建stun节点或社区节点
