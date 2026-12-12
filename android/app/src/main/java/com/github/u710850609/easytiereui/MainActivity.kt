@@ -67,16 +67,23 @@ class MainActivity : AppCompatActivity() {
             sb.append("sdk=").append(Build.VERSION.SDK_INT)
             try {
                 val ai = context.packageManager.getPackageInfo(context.packageName, 0).applicationInfo
-                sb.append(",target=").append(ai.targetSdkVersion)
+                sb.append(",target=").append(ai?.targetSdkVersion ?: -1)
             } catch (_: Throwable) {
             }
             try {
-                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                val vpnNets = cm.allNetworks.count {
-                    cm.getNetworkCapabilities(it)
-                        ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                        as? android.net.ConnectivityManager
+                if (cm != null) {
+                    var vpnNets = 0
+                    for (net in cm.allNetworks) {
+                        val caps = cm.getNetworkCapabilities(net)
+                        if (caps != null && caps.hasTransport(
+                                android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+                            vpnNets++
+                        }
+                    }
+                    sb.append(",vpnNets=").append(vpnNets)
                 }
-                sb.append(",vpnNets=").append(vpnNets)
                 sb.append(",fullTunnel=").append(App.easyTierVpnFullTunnel)
             } catch (_: Throwable) {
             }
@@ -87,17 +94,20 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Throwable) {
             }
             try {
-                java.net.DatagramSocket().use { socket ->
+                val socket = java.net.DatagramSocket()
+                try {
                     val pkt = java.net.DatagramPacket(
                         ByteArray(16), 16, java.net.InetAddress.getByName(peerIp), peerPort
                     )
                     socket.send(pkt)
+                } finally {
+                    socket.close()
                 }
                 sb.append(",udp=ok")
             } catch (t: Throwable) {
                 sb.append(",udp=").append(t.javaClass.simpleName).append(':').append(t.message)
             }
-            AppLogger.info(TAG, "androidNetDiag: $sb")
+            AppLogger.info(TAG, "androidNetDiag: " + sb.toString())
             return sb.toString()
         }
 
