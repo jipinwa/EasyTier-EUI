@@ -665,6 +665,9 @@ class RelayEngine:
         self.raw_error = ''
         self.firewall = {}
         self.vpn_bind = ''               # 安卓：隧道 socket 绑定 VPN 网络的结果
+        self.net_diag = ''               # 安卓一次性网络体检
+        self.peer_probe = ''             # 对端 TCP 连通性自检结果
+        self.last_probe = 0.0
         self._last_sock_rebuild = 0.0   # 隧道 socket 重建节流（安卓 VPN 重建后句柄失效）
 
         self.dedup = OrderedDict()
@@ -802,6 +805,7 @@ class RelayEngine:
         if self.peers:
             diag = android_net_diag(self.peers[0], self.tunnel_port)
             if diag:
+                self.net_diag = diag
                 logger.info(f'安卓网络体检: {diag}')
         self._ensure_firewall()
 
@@ -892,6 +896,15 @@ class RelayEngine:
         except Exception as e:
             logger.debug(f'枚举 UDP 监听端口失败: {e}')
             ports = set()
+        if self.raw_active:
+            # 原始套接字已经能拿到网卡上全部 UDP（广播、组播、单播应答），
+            # 不需要再跟随端口。跟随反而会「抢占」本机其它程序的端口：
+            # Windows 上后绑定的 socket 会收走该端口的单播包，于是 SADP / ONVIF
+            # 搜索工具（海康 IPC 维护工具、iVMS、SADP）自己收不到摄像头应答，
+            # 表现为「中继一切正常，但搜索工具里一台设备都没有」。
+            for p in list(self.port_socks):
+                self._unregister(self.port_socks[p])
+            return
         occupied = set(self.port_socks) | set(self.dynamic_socks) | {
             self.tunnel_port, self.inject_port}
         for p in sorted(ports):
@@ -985,6 +998,7 @@ class RelayEngine:
                     self.last_error = str(e)
                     logger.warning(f'select 异常: {e}')
                 self._heartbeat()
+                self._probe_peer()
                 self._cleanup()
                 if _now() - self.last_peers_check >= 2.0:
                     self.last_peers_check = _now()
@@ -1081,6 +1095,35 @@ class RelayEngine:
                         f'若列表为空说明端口被其它程序独占，请先启动本中继再打开搜索工具，'
                         f'或确认已授予局域网 / 组播权限')
             logger.info('尚未捕获到任何本机广播：' + hint)
+
+    def _probe_peer(self):
+        """定期用 TCP 探一下对端 Web 端口，判断「本机到底能不能到对端」。
+
+        UDP 发送成功不代表包到了对端：安卓上包可能直接进了错误的网络。TCP 能
+        建连才算真的通，所以这里用它给页面一个明确答案。
+        """
+        if not self.peers or self.last_probe and _now() - self.last_probe < 30.0:
+            return
+        self.last_probe = _now()
+        peer = self.peers[0]
+        result = 'unknown'
+        for port in (5666, self.tunnel_port):
+            try:
+                sock = socket.create_connection((peer, port), timeout=2.0)
+                sock.close()
+                result = f'ok({port})'
+                break
+            except socket.timeout:
+                result = 'timeout'
+            except OSError as e:
+                result = f'{e.errno}:{e.strerror}'
+        if result != self.peer_probe:
+            self.peer_probe = result
+            if result.startswith('ok'):
+                logger.info(f'对端连通自检: {peer} -> {result}')
+            else:
+                logger.warning(f'对端连通自检失败: {peer} -> {result}'
+                               '（本机到对端的网络不通，中继发出的包到不了对端）')
 
     def _heartbeat(self):
         if _now() - self.last_heartbeat < HEARTBEAT_INTERVAL:
@@ -1401,6 +1444,8 @@ class RelayEngine:
             'learned_peers': sorted(self.learned_peers),
             'peers_online': sorted(self.peers_online),
             'vpn_bind': self.vpn_bind,
+            'net_diag': self.net_diag,
+            'peer_probe': self.peer_probe,
             'stats': dict(self.stats),
             'devices': list(self.devices.values()),
             'last_error': self.last_error,
