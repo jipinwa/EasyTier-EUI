@@ -835,6 +835,7 @@ export default {
     forwardPeers: "Weiterleitungs-Peers",
     noPeersAuto: "warte auf Knotenliste…",
     noPeersWarn: "Keine weiteren Knoten gefunden: EasyTier-Peers müssen verbunden sein und beide Seiten denselben Tunnel-Port und dasselbe Secret verwenden",
+    noOnlinePeers: "Peers gefunden, aber noch keine Tunnel-Pakete empfangen: Aktiviere das Relay auch auf dem anderen Gerät und stelle sicher, dass Tunnel-Port und Secret übereinstimmen",
     noLogs: "Noch kein Protokoll"
   }
 }

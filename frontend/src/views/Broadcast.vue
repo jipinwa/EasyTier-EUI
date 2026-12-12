@@ -116,6 +116,9 @@
       <div v-if="running && !(status.peers || []).length" class="peer-warn">
         {{ $t('broadcast.noPeersWarn') }}
       </div>
+      <div v-else-if="running && !(status.peers_online || []).length" class="peer-warn">
+        {{ $t('broadcast.noOnlinePeers') }}
+      </div>
       <div class="meta-row">
         <span>{{ $t('broadcast.peersOnline') }}:</span>
         <var-chip v-for="ip in (status.peers_online || [])" :key="ip" size="mini" plain type="success">{{ ip }}</var-chip>

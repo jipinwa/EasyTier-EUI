@@ -224,6 +224,7 @@ def get_config(params=None, *args, **kwargs):
     # 页面打开时确保节点列表同步线程在跑（CGI / Android 没有常驻启动钩子）
     if cfg.get('enabled'):
         _ensure_peer_sync()
+        _sync_peers_once(0)
     if cfg.get('autostart') and cfg.get('enabled') and not _is_running():
         start_enable()
     return {
@@ -267,8 +268,8 @@ def _is_local_item(item: dict) -> bool:
 
 
 def _self_identity(profiles: list, items_by_profile: dict):
-    """从各 profile 的节点列表提取本机虚拟 IP 与 peer_id，用于排除自身。"""
-    ips, ids = set(), set()
+    """提取本机身份：虚拟 IP、peer_id、主机名，用于把自身排除出转发目标。"""
+    ips, ids, hosts = set(), set(), set()
     for pf in profiles:
         for item in items_by_profile.get(pf) or []:
             if not _is_local_item(item):
@@ -279,11 +280,20 @@ def _self_identity(profiles: list, items_by_profile: dict):
             pid = str(item.get('id') or '').strip()
             if pid:
                 ids.add(pid)
+            host = str(item.get('hostname') or '').strip().lower()
+            if host:
+                hosts.add(host)
+    try:
+        host = (socket.gethostname() or '').strip().lower()
+        if host and host not in ('localhost', 'localhost.localdomain'):
+            hosts.add(host)
+    except Exception:
+        pass
     try:
         ips |= {x for x in broadcast_relay.local_ipv4s() if x}
     except Exception:
         pass
-    return ips, ids
+    return ips, ids, hosts
 
 
 def _collect_peer_items(profile: str = None) -> list:
@@ -307,7 +317,7 @@ def _collect_peer_items(profile: str = None) -> list:
         except Exception as e:
             logger.debug(f'读取节点列表失败 {pf}: {e}')
 
-    self_ips, self_ids = _self_identity(profiles, items_by_profile)
+    self_ips, self_ids, self_hosts = _self_identity(profiles, items_by_profile)
 
     result, seen = [], set()
     for pf, items in items_by_profile.items():
@@ -319,6 +329,9 @@ def _collect_peer_items(profile: str = None) -> list:
                 continue  # 本机条目：绝不能当成转发目标
             if str(item.get('id') or '').strip() in self_ids:
                 continue
+            host = str(item.get('hostname') or '').strip().lower()
+            if host and host in self_hosts:
+                continue  # 本机虚拟 IP 缺失时，按主机名兜底
             if item.get('peer_uri'):
                 continue  # 公共共享节点只做中转，不作为转发目标
             seen.add(ip)
@@ -351,7 +364,15 @@ def _filter_peers(peers: list) -> list:
 
 def _write_peers(peers: list):
     os.makedirs(_dir(), exist_ok=True)
-    data = {'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'peers': _filter_peers(peers)}
+    clean = _filter_peers(peers)
+    try:
+        if os.path.exists(_peers_file()):
+            with open(_peers_file(), 'r', encoding='utf-8') as f:
+                if (json.load(f) or {}).get('peers') == clean:
+                    return
+    except Exception:
+        pass
+    data = {'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'), 'peers': clean}
     tmp = _peers_file() + '.tmp'
     try:
         with open(tmp, 'w', encoding='utf-8') as f:
@@ -375,6 +396,28 @@ def _peer_sync_loop():
         except Exception as e:
             logger.debug(f'自动发现对端失败: {e}')
         time.sleep(_PEER_SYNC_INTERVAL)
+
+
+_last_sync_at = 0.0
+_sync_lock = threading.Lock()
+
+
+def _sync_peers_once(min_interval: float = 3.0):
+    """同步一次节点列表。
+
+    CGI（飞牛 / Docker-CGI）每次请求都是新进程，后台线程随请求结束消失，
+    因此 status() 这类高频接口必须自己刷一次，否则对端列表会一直是启动时的快照。
+    """
+    global _last_sync_at
+    now = time.time()
+    with _sync_lock:
+        if now - _last_sync_at < min_interval:
+            return
+        _last_sync_at = now
+    try:
+        _write_peers(_collect_peers())
+    except Exception as e:
+        logger.debug(f'同步节点列表失败: {e}')
 
 
 def _ensure_peer_sync():
@@ -437,6 +480,8 @@ def stop(params=None, *args, **kwargs):
 
 def status(params=None, *args, **kwargs):
     cfg = _load_config()
+    if cfg.get('enabled'):
+        _sync_peers_once()
     st = _read_status()
     st['running'] = _is_running()
     st['config'] = {'enabled': cfg.get('enabled'), 'autostart': cfg.get('autostart')}

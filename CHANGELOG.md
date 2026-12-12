@@ -6,6 +6,8 @@
 - 修复：【广播】自动发现对端时把本机地址当成对端，导致「转发对端」显示自己、在线对端为空、广播只在本机打转
 - 修复：【广播】设备列表被 DNS 等公网单播响应污染（出现 114.114.114.114 之类地址）
 - 新增：【广播】Android 端开放「广播」页面，中继在应用进程内线程运行，无需额外进程或 root
+- 修复：【广播】对端列表只在启动时写一次（飞牛 CGI 下后台线程随请求结束），本机地址会长期残留在「转发对端」里；现在页面每次刷新都会重新同步
+- 优化：【广播】已找到对端但未收到隧道包时，页面明确提示去对端设备启用中继并核对端口 / 密钥
 ----
 - New: 【Broadcast】Universal UDP broadcast relay: relays all UDP broadcast / multicast across the virtual network, covering camera search, ONVIF, SSDP/UPnP, mDNS, LLMNR, NetBIOS, printers, casting, smart home, LAN games and more, with no protocol distinction
 - Improved: 【Broadcast】Configuration reduced to 4 items (enable / autostart / tunnel port / shared secret); protocol presets, capture modes, port lists, exclusions, rate limit and role selection removed
@@ -14,6 +16,8 @@
 - Fixed: 【Broadcast】Peer auto-discovery could pick up the local address, so "Forward peers" showed the device itself, online peers stayed empty and broadcasts looped locally
 - Fixed: 【Broadcast】Device list was polluted by public unicast replies such as DNS (114.114.114.114 and friends)
 - New: 【Broadcast】Broadcast page is now available on Android; the relay runs inside the app process, no extra process or root required
+- Fixed: 【Broadcast】Peer list was written only once at start (on fnOS CGI the background thread dies with the request), so the local address could stay in "Forward peers" forever; it is now refreshed on every status poll
+- Improved: 【Broadcast】When peers are found but no tunnel packet has arrived, the page now tells you to enable the relay on the peer device and check the port / secret
 ----
 - 新增：新增配置项：自动获取公网IPv6、共享公网IPv6子网、公网IPv6子网前缀
 - 优化：分享网络配置，支持识别混合自建stun节点或社区节点

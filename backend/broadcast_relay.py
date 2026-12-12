@@ -455,6 +455,7 @@ class RelayEngine:
         self.last_heartbeat = 0.0
         self.last_status_write = 0.0
         self.last_scan = 0.0
+        self.last_diag = 0.0
         self.last_peers_check = 0.0
         self.last_remote_discovery = 0.0
         self.started_at = time.strftime('%Y-%m-%d %H:%M:%S')
@@ -684,6 +685,9 @@ class RelayEngine:
                 if _now() - self.last_peers_check >= 2.0:
                     self.last_peers_check = _now()
                     self._sync_peers()
+                if _now() - self.last_diag >= 60.0:
+                    self.last_diag = _now()
+                    self._log_diag()
                 if _now() - self.last_scan >= PORT_SCAN_INTERVAL:
                     self.last_scan = _now()
                     self.local_ips = local_ipv4s()
@@ -745,6 +749,18 @@ class RelayEngine:
         return True
 
     # ------------------------------------------------------------ 隧道发送
+    def _log_diag(self):
+        """每分钟一条摘要：用户能据此判断「对端到底有没有在跑中继」。"""
+        if not self.peers:
+            logger.info('暂无转发对端（EasyTier 节点列表里只有本机，或尚未连接对端）')
+            return
+        if not self.peers_online:
+            logger.info(f'已向 {len(self.peers)} 个对端发送，但还没收到任何对端隧道包：'
+                        '请确认对端设备也启用了广播中继，且隧道端口与共享密钥一致')
+            return
+        logger.info(f'对端 {len(self.peers)} 个，在线 {len(self.peers_online)} 个: '
+                    f'{sorted(self.peers_online)}')
+
     def _heartbeat(self):
         if _now() - self.last_heartbeat < HEARTBEAT_INTERVAL:
             return
