@@ -1089,6 +1089,8 @@ class RelayEngine:
     def _record_device(self, ip: str, src_port: int, dst_port: int):
         if not is_private_ip(ip):
             return  # 公网单播（DNS 等）不是局域网设备
+        if ip in self.local_ips:
+            return  # 本机虚拟 IP（对端重放回来的包源地址仍是本机）不是远端设备
         key = f'{ip}:{dst_port}'
         self.devices[key] = {
             'ip': ip, 'src_port': src_port, 'port': dst_port,
@@ -1177,6 +1179,10 @@ class RelayEngine:
                     sock: socket = None):
         if dst_port <= 0:
             return
+        # 广播 / 定向广播目标可能因为网卡未就绪而不可达（如 169.254.255.255），
+        # 这类失败无害且高频，只记 debug，不要覆盖页面上真正需要关注的 last_error
+        quiet = (dst_ip == '255.255.255.255' or dst_ip.endswith('.255')
+                 or dst_ip in self.directed)
         s = sock or self._sender_for(dst_port)
         if s is None:
             try:
@@ -1187,14 +1193,18 @@ class RelayEngine:
                     s.close()
             except OSError as e:
                 self.stats['errors'] += 1
-                self.last_error = f'本地重放失败 {dst_ip}:{dst_port}: {e}'
+                if not quiet:
+                    self.last_error = f'本地重放失败 {dst_ip}:{dst_port}: {e}'
+                return
             return
         try:
             s.sendto(payload, (dst_ip, dst_port))
         except OSError as e:
             self.stats['errors'] += 1
-            self.last_error = f'本地重放失败 {dst_ip}:{dst_port}: {e}'
-            logger.debug(self.last_error)
+            msg = f'本地重放失败 {dst_ip}:{dst_port}: {e}'
+            if not quiet:
+                self.last_error = msg
+            logger.debug(msg)
 
     # ------------------------------------------------------------ 状态输出
     def _write_status(self, force=False, running=True):
