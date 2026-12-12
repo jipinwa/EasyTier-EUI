@@ -1,4 +1,5 @@
 ## 
+- 修复：【广播】Windows 端「在线对端正常但搜不到设备（海康 SADP / ONVIF 等）」：Windows 原始套接字默认只收发往本机的包，本机发出的搜索广播/组播抓不到，现为每块网卡开启混杂模式（SIO_RCVALL，仅 UDP）捕获出站副本
 - 修复：【广播】隧道端口被残留实例占用时只能发不能收（页面「已收到 0」、在线对端为空）：隧道端口改为独占绑定，第二个实例启动即报错并给出占用进程
 - 新增：【广播】启动时自动放行 Windows 防火墙入站 UDP 隧道端口（netsh，失败回退 PowerShell），页面提供一键放行按钮与手动命令
 - 优化：【广播】中继启动失败时不再只提示「已启动」，而是把守护进程日志里的真实原因（如端口被占用）直接抛到页面
@@ -13,6 +14,7 @@
 - 优化：【广播】已找到对端但未收到隧道包时，页面明确提示去对端设备启用中继并核对端口 / 密钥
 - 优化：【广播】对端列表为空的一端，收到隧道包后会动态学习对端并回一次心跳：节点列表拿不到也不影响双向可见与转发
 ----
+- Fixed: 【Broadcast】On Windows "online peers look fine but no device is discovered" (Hikvision SADP / ONVIF etc.): a Windows raw socket only receives packets addressed to the host, so the broadcast / multicast search requests sent by local tools were never captured; every interface now runs in promiscuous mode (SIO_RCVALL, UDP only) to capture the outbound copy
 - Fixed: 【Broadcast】When the tunnel port was still held by a leftover relay instance, the relay could only send and never receive ("0 received", empty online peers): the tunnel port is now bound exclusively, so a second instance fails loudly and names the process holding the port
 - New: 【Broadcast】The tunnel port inbound UDP is allowed through Windows Firewall automatically on start (netsh, falling back to PowerShell), with a one-click button and a manual command hint on the page
 - Improved: 【Broadcast】A failed relay start no longer reports "started"; the real reason from the daemon log (e.g. port in use) is surfaced on the page

@@ -276,10 +276,17 @@ def parse_ipv4_udp(frame: bytes, link: str) -> dict | None:
 
 
 class RawCapture:
-    """原始套接字捕获：抓网卡上所有 UDP 广播 / 组播帧，不受端口限制。"""
+    """原始套接字捕获：抓网卡上所有 UDP 广播 / 组播帧，不受端口限制。
+
+    Windows 上 `SOCK_RAW/IPPROTO_UDP` 默认只能收到「发往本机」的包，收不到本机
+    自身发出的广播 / 组播——而摄像头搜索（SADP / ONVIF）、SSDP、mDNS 的请求恰恰
+    是本机发出的。因此这里为每块网卡单独开一个 socket 并启用 SIO_RCVALL
+    混杂模式，才能拿到出站副本。Linux 用 AF_PACKET 本来就收双向。
+    """
 
     def __init__(self):
         self.sock = None
+        self.socks = []          # Windows：每块网卡一个 RCVALL socket
         self.link = ''
         self.error = ''
         if sys.platform.startswith('linux'):
@@ -287,46 +294,76 @@ class RawCapture:
                 s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.ntohs(0x0003))
                 s.setblocking(False)
                 self.sock, self.link = s, 'eth'
+                self.socks = [s]
             except Exception as e:
                 self.error = f'AF_PACKET 不可用（需 root）: {e}'
         elif sys.platform == 'win32':
-            candidates = [it['ip'] for it in list_interfaces()
-                          if it.get('ip') and not it['ip'].startswith('127.')]
-            candidates.append('0.0.0.0')
-            err = ''
-            for ip in candidates:
-                s = None
-                try:
-                    s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_UDP)
-                    s.bind((ip, 0))
-                    s.setblocking(False)
-                    try:
-                        s.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
-                    except OSError:
-                        pass
-                    self.sock, self.link = s, 'ip'
-                    break
-                except Exception as e:
-                    err = str(e)
-                    if s is not None:
-                        try:
-                            s.close()
-                        except Exception:
-                            pass
-            if self.sock is None:
-                self.error = f'Windows raw socket 不可用（需管理员）: {err}'
+            self._open_windows()
         else:
             self.error = '当前平台不支持标准库 raw 捕获，使用端口跟随'
         if self.error:
             logger.info(self.error)
 
-    def close(self):
-        if self.sock:
+    def _open_windows(self):
+        """为每块网卡开混杂模式，既能收本机发出的广播，也能收入站广播。"""
+        candidates = []
+        for it in list_interfaces():
+            ip = (it.get('ip') or '').strip()
+            if not ip or ip.startswith('127.') or ip.startswith('169.254.'):
+                continue
+            if ip not in candidates:
+                candidates.append(ip)
+        err = ''
+        rcvall_ok = 0
+        for ip in candidates:
+            s = None
             try:
-                self.sock.close()
+                s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_UDP)
+                s.bind((ip, 0))
+                try:
+                    s.ioctl(socket.SIO_RCVALL, socket.RCVALL_ON)
+                    rcvall_ok += 1
+                except (AttributeError, OSError) as e:
+                    err = f'RCVALL 失败 {ip}: {e}'
+                    s.close()
+                    continue
+                s.setblocking(False)
+                try:
+                    s.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
+                except OSError:
+                    pass
+                self.socks.append(s)
+            except Exception as e:
+                err = str(e)
+                if s is not None:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+        if self.socks:
+            self.sock = self.socks[0]
+            self.link = 'ip'
+            # RCVALL 会收到该网卡上的全部 IP 包（含 TCP），解析时按协议号丢弃
+            logger.info(f'Windows 混杂捕获已启用（{len(self.socks)} 块网卡，RCVALL {rcvall_ok}）')
+        else:
+            self.error = f'Windows raw socket 不可用（需管理员）: {err}'
+
+    def close(self):
+        targets = list(self.socks)
+        if self.sock is not None and self.sock not in targets:
+            targets.append(self.sock)
+        for s in targets:
+            try:
+                if sys.platform == 'win32':
+                    try:
+                        s.ioctl(socket.SIO_RCVALL, socket.RCVALL_OFF)
+                    except Exception:
+                        pass
+                s.close()
             except Exception:
                 pass
-            self.sock = None
+        self.socks = []
+        self.sock = None
 
 
 # ---------------------------------------------------------------- 防火墙放行
@@ -780,12 +817,13 @@ class RelayEngine:
 
     def _start_raw(self):
         self.raw_capture = RawCapture()
-        if self.raw_capture.sock is None:
+        if not self.raw_capture.socks:
             self.raw_error = self.raw_capture.error
             return
         self.raw_active = True
-        self._register(self.raw_capture.sock, Ctx('raw', 0))
-        logger.info(f'原始套接字捕获已启用（{self.raw_capture.link}）')
+        for s in self.raw_capture.socks:
+            self._register(s, Ctx('raw', 0))
+        logger.info(f'原始套接字捕获已启用（{self.raw_capture.link}，{len(self.raw_capture.socks)} 个句柄）')
 
     def _scan_ports(self):
         """跟随本机 UDP 监听端口，覆盖「任意协议」的广播。"""
