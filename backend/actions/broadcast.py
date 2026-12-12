@@ -316,7 +316,7 @@ def _self_identity(profiles: list, items_by_profile: dict):
         for item in items_by_profile.get(pf) or []:
             if not _is_local_item(item):
                 continue
-            ip = str(item.get('ipv4') or '').strip()
+            ip = str(item.get('ipv4') or '').strip().split('/')[0]
             if ip:
                 ips.add(ip)
             pid = str(item.get('id') or '').strip()
@@ -364,7 +364,7 @@ def _collect_peer_items(profile: str = None) -> list:
     result, seen = [], set()
     for pf, items in items_by_profile.items():
         for item in items:
-            ip = str(item.get('ipv4') or '').strip()
+            ip = str(item.get('ipv4') or '').strip().split('/')[0]
             if not ip or ip in seen or not _valid_ip(ip):
                 continue
             if _is_local_item(item) or ip in self_ips:
