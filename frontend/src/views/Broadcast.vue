@@ -119,6 +119,16 @@
       <div v-else-if="running && !(status.peers_online || []).length" class="peer-warn">
         {{ $t('broadcast.noOnlinePeers') }}
       </div>
+      <!-- Windows 防火墙没放行隧道端口时，本机只发不收（已收到恒为 0、在线对端为空） -->
+      <div v-if="fwBlocked" class="fw-warn">
+        <span class="fw-text">{{ status.firewall.message }}</span>
+        <var-button size="mini" type="warning" :loading="fwBusy" @click="fixFirewall">
+          {{ $t('broadcast.fwFix') }}
+        </var-button>
+      </div>
+      <p v-if="fwBlocked && status.firewall.command" class="fw-cmd">
+        {{ $t('broadcast.fwCmdHint') }}: {{ status.firewall.command }}
+      </p>
       <div class="meta-row">
         <span>{{ $t('broadcast.peersOnline') }}:</span>
         <var-chip v-for="ip in (status.peers_online || [])" :key="ip" size="mini" plain type="success">{{ ip }}</var-chip>
@@ -211,6 +221,32 @@ const statItems = [
 ]
 
 const running = computed(() => !!status.value.running)
+
+// Windows 防火墙没放行入站 UDP 时：本机能发不能收 → 在线对端永远为空
+const fwBlocked = computed(() => {
+  const fw = status.value.firewall
+  return !!(fw && fw.supported && !fw.ok)
+})
+const fwBusy = ref(false)
+
+async function fixFirewall() {
+  fwBusy.value = true
+  try {
+    const { data } = await api.broadcast.fixFirewall()
+    if (data?.ok) {
+      toast.success(t('broadcast.fwFixed'))
+      await refreshStatus()
+    } else {
+      errorText.value = data?.message || t('broadcast.fwFailed')
+      toast.error(errorText.value)
+    }
+  } catch (e) {
+    errorText.value = e?.response?.data?.message || String(e?.message || e)
+    toast.error(errorText.value)
+  } finally {
+    fwBusy.value = false
+  }
+}
 
 async function onEnabledChange(value) {
   // Varlet 的 switch 先 emit change、后更新 v-model，
@@ -476,6 +512,34 @@ onBeforeUnmount(() => statusPoller.stop())
   font-size: 12px;
   line-height: 1.5;
   color: var(--color-warning);
+}
+
+.fw-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 2px 0 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-warning-container, rgba(255, 152, 0, 0.08));
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-warning);
+}
+
+.fw-text {
+  flex: 1;
+  min-width: 180px;
+}
+
+.fw-cmd {
+  margin: 0 0 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .stat-grid {

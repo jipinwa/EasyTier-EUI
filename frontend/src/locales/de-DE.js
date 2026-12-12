@@ -836,6 +836,10 @@ export default {
     noPeersAuto: "warte auf Knotenliste…",
     noPeersWarn: "Keine weiteren Knoten gefunden: EasyTier-Peers müssen verbunden sein und beide Seiten denselben Tunnel-Port und dasselbe Secret verwenden",
     noOnlinePeers: "Peers gefunden, aber noch keine Tunnel-Pakete empfangen: Aktiviere das Relay auch auf dem anderen Gerät und stelle sicher, dass Tunnel-Port und Secret übereinstimmen",
+    fwFix: "Jetzt freigeben",
+    fwFixed: "Eingehender Tunnel-Port freigegeben",
+    fwFailed: "Fehlgeschlagen: als Administrator ausführen",
+    fwCmdHint: "Oder in einer Admin-CMD ausführen",
     noLogs: "Noch kein Protokoll"
   }
 }

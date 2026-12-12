@@ -366,6 +366,7 @@ export const api = {
     start: () => post('/broadcast/start', {}, {}, { toastError: false }),
     stop: () => post('/broadcast/stop', {}, {}, { toastError: false }),
     status: () => get('/broadcast/status', {}, { toastError: false }),
+    fixFirewall: () => post('/broadcast/fix_firewall', {}, {}, { toastError: false }),
     logs: (params = {}) => get('/broadcast/logs', params, { toastError: false }),
   },
   // STUN 穿透相关

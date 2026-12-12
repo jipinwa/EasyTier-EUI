@@ -837,6 +837,10 @@ export default {
     noPeersAuto: "en attente de la liste des nœuds…",
     noPeersWarn: "Aucun autre nœud détecté : vérifiez qu’EasyTier est connecté et que le port de tunnel et le secret sont identiques des deux côtés",
     noOnlinePeers: "Pairs détectés mais aucun paquet de tunnel reçu : activez aussi le relais sur l’autre appareil et vérifiez que le port de tunnel et le secret sont identiques",
+    fwFix: "Autoriser",
+    fwFixed: "Port de tunnel entrant autorisé",
+    fwFailed: "Échec : exécutez en tant qu'administrateur",
+    fwCmdHint: "Ou exécutez dans une invite de commandes administrateur",
     noLogs: "Aucun journal"
   }
 }

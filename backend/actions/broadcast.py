@@ -251,12 +251,54 @@ def save_config(data=None, *args, **kwargs):
 def _raw_capable() -> bool:
     """原始套接字捕获需要管理员 / root；不可用时自动退回端口跟随。"""
     try:
-        if sys.platform == 'win32':
-            import ctypes
-            return bool(ctypes.windll.shell32.IsUserAnAdmin())
-        return os.geteuid() == 0
+        return broadcast_relay.is_admin()
     except Exception:
         return False
+
+
+_fw_cache = {'ts': 0.0, 'data': {}}
+
+
+def _firewall_state(cfg: dict) -> dict:
+    """状态文件里没有 firewall 字段时（未运行 / 旧进程）实时检测一次，供页面提示。"""
+    global _fw_cache
+    port = int(cfg.get('tunnel_port') or broadcast_relay.DEFAULT_TUNNEL_PORT)
+    cached = _fw_cache.get('data') or {}
+    if cached and _fw_cache.get('port') == port \
+            and time.time() - float(_fw_cache.get('ts') or 0) < 30:
+        return cached
+    if not sys.platform.startswith('win'):
+        data = {'supported': False, 'ok': True, 'exists': True, 'port': port,
+                'message': '非 Windows 平台，无需处理防火墙'}
+    else:
+        exists = broadcast_relay.firewall_rule_exists(port)
+        data = {
+            'supported': True,
+            'ok': exists,
+            'exists': exists,
+            'port': port,
+            'rule': broadcast_relay.firewall_rule_name(port),
+            'command': broadcast_relay.firewall_rule_command(port),
+            'message': (f'入站 UDP {port} 已放行' if exists else
+                        f'入站 UDP {port} 未放行：Windows 防火墙会丢弃对端隧道包'
+                        f'（表现为「已收到 0」、在线对端为空）'),
+        }
+    _fw_cache = {'ts': time.time(), 'port': port, 'data': data}
+    return data
+
+
+def fix_firewall(params=None, *args, **kwargs):
+    """手动放行隧道端口入站 UDP（页面「一键放行」按钮）。"""
+    global _fw_cache
+    cfg = _load_config()
+    port = int(cfg.get('tunnel_port') or broadcast_relay.DEFAULT_TUNNEL_PORT)
+    res = broadcast_relay.ensure_firewall_rule(port)
+    _fw_cache = {'ts': time.time(), 'port': port, 'data': res}
+    if res.get('ok'):
+        logger.info(f'防火墙: {res.get("message")}')
+    else:
+        logger.warning(f'防火墙: {res.get("message")}')
+    return res
 
 
 def _is_local_item(item: dict) -> bool:
@@ -435,6 +477,20 @@ def suggest_peers(params=None, *args, **kwargs):
     return {'peers': _collect_peer_items((params or {}).get('profile'))}
 
 
+def _last_error_from_log(limit: int = 12) -> str:
+    """从日志尾部找出启动失败的真实原因（端口占用等），供页面直接展示。"""
+    path = _log_file()
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            lines = [x.strip() for x in f.readlines()[-limit:]]
+    except OSError:
+        return ''
+    for line in reversed(lines):
+        if '[ERROR]' in line:
+            return line.split('[ERROR]', 1)[1].strip()
+    return ''
+
+
 def start(params=None, *args, **kwargs):
     cfg = _load_config()
     if not cfg.get('enabled'):
@@ -456,10 +512,15 @@ def start(params=None, *args, **kwargs):
         _pm().start(cmd, wait_seconds=1)
     except Exception as e:
         raise HttpException(get_message('broadcast.start_failed', error=str(e)))
-    for _ in range(10):
-        if _read_status().get('running'):
+    # 守护进程可能因为端口被占用等原因立刻退出，这里必须把真实原因抛给页面，
+    # 否则界面只会显示「已启动」，实际却「已收到 0」
+    for _ in range(15):
+        if _pm().status():
             break
         time.sleep(0.2)
+    if not _pm().status():
+        detail = _last_error_from_log()
+        raise HttpException(detail or get_message('broadcast.start_failed', error='中继进程未能启动'))
     return {'success': True, 'status': status()}
 
 
@@ -484,6 +545,7 @@ def status(params=None, *args, **kwargs):
         _sync_peers_once()
     st = _read_status()
     st['running'] = _is_running()
+    st['firewall'] = st.get('firewall') or _firewall_state(cfg)
     st['config'] = {'enabled': cfg.get('enabled'), 'autostart': cfg.get('autostart')}
     st['platform'] = 'android' if run_configs.IS_ANDROID else sys.platform
     return st
