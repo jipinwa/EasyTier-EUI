@@ -836,6 +836,7 @@ export default {
     forwardPeers: "Pairs de transfert",
     noPeersAuto: "en attente de la liste des nœuds…",
     noPeersWarn: "Aucun autre nœud détecté : vérifiez qu’EasyTier est connecté et que le port de tunnel et le secret sont identiques des deux côtés",
+    noOnlinePeers: "Pairs détectés mais aucun paquet de tunnel reçu : activez aussi le relais sur l’autre appareil et vérifiez que le port de tunnel et le secret sont identiques",
     noLogs: "Aucun journal"
   }
 }

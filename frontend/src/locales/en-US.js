@@ -952,6 +952,7 @@ export default {
     forwardPeers: "Forwarding peers",
     noPeersAuto: "waiting for node list…",
     noPeersWarn: "No other nodes found: make sure EasyTier peers are connected and both sides use the same tunnel port and secret",
+    noOnlinePeers: "Peers found but no tunnel packet received yet: enable the relay on the peer device too, and make sure the tunnel port and shared secret match on both sides",
     noLogs: "No log yet"
   }
 }
