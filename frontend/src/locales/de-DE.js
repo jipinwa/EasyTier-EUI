@@ -812,6 +812,8 @@ export default {
     noSuggestedPeers: "Kein passender Peer in der Knotenliste",
     noPeers: "Noch kein Peer hinzugefügt",
     stats: "Status",
+    statCaptured: "Erfasst",
+    vpnBind: "VPN-Bindung",
     statForwarded: "Gesendet",
     statReceived: "Empfangen",
     statResponses: "Antworten",

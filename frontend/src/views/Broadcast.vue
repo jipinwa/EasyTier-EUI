@@ -100,6 +100,9 @@
           <span class="stat-label">{{ $t(s.label) }}</span>
         </div>
       </div>
+      <div v-if="status.vpn_bind" class="meta-row">
+        <span>{{ $t('broadcast.vpnBind') }}: {{ status.vpn_bind }}</span>
+      </div>
       <div class="meta-row">
         <span>{{ $t('broadcast.captureLabel') }}:
           {{ status.capture === 'raw' ? $t('broadcast.captureRaw') : $t('broadcast.capturePort') }}
@@ -214,6 +217,7 @@ const defaultSecret = ref('easytier-eui-broadcast')
 const errorText = ref('')
 
 const statItems = [
+  { key: 'captured', label: 'broadcast.statCaptured' },
   { key: 'forwarded', label: 'broadcast.statForwarded' },
   { key: 'received', label: 'broadcast.statReceived' },
   { key: 'responses', label: 'broadcast.statResponses' },

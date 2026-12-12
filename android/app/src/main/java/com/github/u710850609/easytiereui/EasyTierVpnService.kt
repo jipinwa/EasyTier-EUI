@@ -250,6 +250,7 @@ class EasyTierVpnService : VpnService() {
         // 进程内的广播中继连 172.16.x.x 都会被绕过 VPN，永远到不了对端——表现
         // 就是「在线对端正常但搜不到摄像头」。
         val fullTunnel = proxyCidrs.any { it == "0.0.0.0/0" || it == "::/0" }
+        App.easyTierVpnFullTunnel = fullTunnel
         if (fullTunnel) {
             builder.addDisallowedApplication(packageName)
             AppLogger.info(TAG, "createVpnInterface: full tunnel, excluding own package from VPN")

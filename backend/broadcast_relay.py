@@ -157,6 +157,19 @@ def android_bind_tunnel_socket(sock) -> str:
     return msg
 
 
+def android_net_diag(peer: str, port: int) -> str:
+    """安卓一次性网络体检：sdk/target/vpn 网络数/是否全局代理/本地网络权限/UDP 探测。"""
+    try:
+        from java import jclass
+    except Exception:
+        return ''
+    try:
+        MainActivity = jclass('com.github.u710850609.easytiereui.MainActivity')
+        return str(MainActivity.androidNetDiag(peer, int(port)))
+    except Exception as e:
+        return f'diag-error: {e}'
+
+
 def is_private_ip(ip: str) -> bool:
     """局域网地址判定：用于过滤 DNS 等公网单播流量，避免污染设备列表。"""
     try:
@@ -791,6 +804,10 @@ class RelayEngine:
         self._start_raw()
         self._scan_ports()
         self._sync_peers(force=True)
+        if self.peers:
+            diag = android_net_diag(self.peers[0], self.tunnel_port)
+            if diag:
+                logger.info(f'安卓网络体检: {diag}')
         self._ensure_firewall()
 
         logger.info('=' * 60)
@@ -1082,27 +1099,42 @@ class RelayEngine:
             if _now() - ts > HEARTBEAT_INTERVAL * 3.5:
                 self.peers_online.pop(peer, None)
 
-    def _rebuild_tunnel_sock(self):
+    def _rebuild_tunnel_sock(self, force: bool = False):
         """安卓：EasyTier 重建虚拟网卡后，旧 socket 绑定的网络句柄失效，再往
-        172.16.x.x 发送会被内核拒绝（EPERM / ENETUNREACH）。关掉重建即可恢复。"""
-        if _now() - self._last_sock_rebuild < 5.0:
+        172.16.x.x 发送会被内核拒绝（EPERM / ENETUNREACH）。
+
+        重建失败时必须把 tunnel_sock 置空并允许下一轮再试：否则它指向一个已关闭
+        的 socket，之后所有发送都退化成 EBADF，中继就再也不会自救了。
+        """
+        if not force and _now() - self._last_sock_rebuild < 5.0:
             return
         self._last_sock_rebuild = _now()
         old = self.tunnel_sock
+        self.tunnel_sock = None
         if old is not None:
             try:
                 self._unregister(old)
             except Exception:
                 pass
-        try:
-            self.tunnel_sock = self._make_udp(self.tunnel_port, exclusive=True)
-            self._register(self.tunnel_sock, Ctx('tunnel', self.tunnel_port))
-            self.vpn_bind = android_bind_tunnel_socket(self.tunnel_sock)
-            logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}，vpn={self.vpn_bind or "-"}）')
-        except OSError as e:
-            logger.warning(f'重建隧道 socket 失败: {e}')
+        new, last_error = None, None
+        for _ in range(5):
+            try:
+                new = self._make_udp(self.tunnel_port, exclusive=True)
+                break
+            except OSError as e:
+                last_error = e
+                time.sleep(0.2)
+        if new is None:
+            logger.warning(f'重建隧道 socket 失败，稍后重试: {last_error}')
+            return
+        self.tunnel_sock = new
+        self._register(new, Ctx('tunnel', self.tunnel_port))
+        self.vpn_bind = android_bind_tunnel_socket(new)
+        logger.info(f'隧道 socket 已重建（tunnel_port={self.tunnel_port}，vpn={self.vpn_bind or "-"}）')
 
     def _send_raw(self, peer: str, packet: bytes, count_rate: bool = True):
+        if self.tunnel_sock is None:
+            self._rebuild_tunnel_sock(force=True)
         if self.tunnel_sock is None:
             return
         if count_rate and not self._rate_ok():
@@ -1114,11 +1146,11 @@ class RelayEngine:
             self.stats['errors'] += 1
             errno_ = getattr(e, 'errno', None)
             hint = ''
-            if errno_ in (1, 13, 101, 113):   # EPERM / EACCES / ENETUNREACH / EHOSTUNREACH
+            if errno_ in (1, 9, 13, 101, 113):   # EPERM / EBADF / EACCES / ENETUNREACH / EHOSTUNREACH
                 hint = '（隧道 socket 已失效，正在重建）'
             self.last_error = f'发送到 {peer}:{self.tunnel_port} 失败: {e}{hint}'
             logger.debug(self.last_error)
-            if errno_ in (1, 13, 101, 113):
+            if errno_ in (1, 9, 13, 101, 113):
                 self._rebuild_tunnel_sock()
 
     def _send_message(self, peer: str, msg_type: int, origin_node: bytes,

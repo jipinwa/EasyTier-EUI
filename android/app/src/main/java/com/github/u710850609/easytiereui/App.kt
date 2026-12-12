@@ -25,6 +25,11 @@ class App : Application() {
         @JvmStatic
         var pythonReady: Boolean = false
             private set
+
+        /** 当前 VPN 是否「全局接管」（0.0.0.0/0）：此时本应用被排除在 VPN 外。 */
+        @Volatile
+        @JvmStatic
+        var easyTierVpnFullTunnel: Boolean = false
     }
 
     override fun onCreate() {

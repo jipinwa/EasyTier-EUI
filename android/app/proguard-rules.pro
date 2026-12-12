@@ -29,6 +29,7 @@
     public *** acquireMulticastLock();
     public *** releaseMulticastLock();
     public *** bindSocketToVpn(int);
+    public *** androidNetDiag(java.lang.String, int);
 }
 -keep class com.github.u710850609.easytiereui.EasyTierManager {
     public *** startVpn(...);

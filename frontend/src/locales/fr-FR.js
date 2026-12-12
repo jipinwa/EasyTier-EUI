@@ -813,6 +813,8 @@ export default {
     noSuggestedPeers: "Aucun pair disponible dans la liste des nœuds",
     noPeers: "Aucun pair ajouté",
     stats: "État",
+    statCaptured: "Capturés",
+    vpnBind: "Liaison VPN",
     statForwarded: "Envoyés",
     statReceived: "Reçus",
     statResponses: "Réponses",

@@ -59,6 +59,48 @@ class MainActivity : AppCompatActivity() {
 
         private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
+        /** 一次性安卓网络体检，写进中继日志，用来区分「权限拦截 / 被排除出 VPN / 路由不通」。 */
+        @JvmStatic
+        fun androidNetDiag(peerIp: String, peerPort: Int): String {
+            val sb = StringBuilder()
+            val context = App.instance ?: return "no-context"
+            sb.append("sdk=").append(Build.VERSION.SDK_INT)
+            try {
+                val ai = context.packageManager.getPackageInfo(context.packageName, 0).applicationInfo
+                sb.append(",target=").append(ai.targetSdkVersion)
+            } catch (_: Throwable) {
+            }
+            try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val vpnNets = cm.allNetworks.count {
+                    cm.getNetworkCapabilities(it)
+                        ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+                }
+                sb.append(",vpnNets=").append(vpnNets)
+                sb.append(",fullTunnel=").append(App.easyTierVpnFullTunnel)
+            } catch (_: Throwable) {
+            }
+            try {
+                val granted = context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                sb.append(",lnp=").append(if (granted) "granted" else "denied")
+            } catch (_: Throwable) {
+            }
+            try {
+                java.net.DatagramSocket().use { socket ->
+                    val pkt = java.net.DatagramPacket(
+                        ByteArray(16), 16, java.net.InetAddress.getByName(peerIp), peerPort
+                    )
+                    socket.send(pkt)
+                }
+                sb.append(",udp=ok")
+            } catch (t: Throwable) {
+                sb.append(",udp=").append(t.javaClass.simpleName).append(':').append(t.message)
+            }
+            AppLogger.info(TAG, "androidNetDiag: $sb")
+            return sb.toString()
+        }
+
         /**
          * 把 Python 侧的 socket 显式绑到当前的 VPN 网络。
          *

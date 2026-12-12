@@ -929,6 +929,8 @@ export default {
     noSuggestedPeers: "No available peer found in the node list",
     noPeers: "No peer added yet",
     stats: "Status",
+    statCaptured: "Captured",
+    vpnBind: "VPN bind",
     statForwarded: "Sent",
     statReceived: "Received",
     statResponses: "Replies",

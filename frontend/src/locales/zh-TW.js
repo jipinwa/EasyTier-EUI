@@ -905,6 +905,8 @@ export default {
     noSuggestedPeers: "未從節點清單中發現可用對端",
     noPeers: "尚未新增對端",
     stats: "執行狀態",
+    statCaptured: "已擷取",
+    vpnBind: "VPN 綁定",
     statForwarded: "已發出",
     statReceived: "已收到",
     statResponses: "回應回傳",
