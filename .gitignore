@@ -78,7 +78,8 @@ Thnmbn.lb
 *.idea
 __pycache__
 release_notes.txt
-android/release.keystore
+# Android 固定签名库（口令 android，仅用于侧载；纳入版本库以保证每次构建签名一致）
+!android/release.keystore
 android/app/src/main/jniLibs/
 developer.*
 

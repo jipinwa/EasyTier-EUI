@@ -285,16 +285,19 @@ jobs:
           sed -i "s/^_FFI_LIB_VERSION = \".*\"/_FFI_LIB_VERSION = \"$FFI_VER\"/" "$TARGET_FILE"
 
       # ==================== APK 构建 & 上传 ====================
-      - name: Decode keystore  # 从 GitHub Secrets 解码签名密钥；未配置时生成临时 debug keystore
+      - name: Decode keystore  # 优先用 Secrets，其次用版本库里固定的签名库，保证每次构建签名一致
         env:
           APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$APK_KEYSTORE_BASE64" ]; then
             echo "$APK_KEYSTORE_BASE64" | base64 -d > android/release.keystore
-            echo "Keystore decoded, fingerprint:"
+            echo "Keystore decoded from secret, fingerprint:"
+            keytool -list -keystore android/release.keystore -storepass android -alias androiddebugkey 2>/dev/null || true
+          elif [ -f android/release.keystore ]; then
+            echo "Using repository keystore android/release.keystore, fingerprint:"
             keytool -list -keystore android/release.keystore -storepass android -alias androiddebugkey 2>/dev/null || true
           else
-            echo "APK_KEYSTORE_BASE64 secret not set, generating temporary debug keystore"
+            echo "No keystore found, generating temporary debug keystore (signature WILL change every build)"
             keytool -genkeypair -v -keystore android/release.keystore -storepass android \
               -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"

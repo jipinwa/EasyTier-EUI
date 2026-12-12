@@ -135,10 +135,35 @@ def _run_engine(cfg: dict):
             _inline_engine = None
 
 
+def _set_multicast_lock(enable: bool) -> str:
+    """安卓：Wi-Fi 驱动默认过滤组播 / 广播帧，必须持有 MulticastLock 才收得到。
+
+    返回一句人话描述，写进中继日志，方便用户判断「没抓到包」是不是权限问题。
+    """
+    if not run_configs.IS_ANDROID:
+        return ''
+    try:
+        from java import jclass
+        MainActivity = jclass(run_configs.ANDROID_MAIN_ACTIVITY)
+        if enable:
+            ok = bool(MainActivity.acquireMulticastLock())
+            return ('Wi-Fi 组播锁已获取' if ok
+                    else 'Wi-Fi 组播锁获取失败，组播/广播可能收不到')
+        MainActivity.releaseMulticastLock()
+        return ''
+    except Exception as e:
+        logger.warning(f'设置 Wi-Fi 组播锁失败: {e}')
+        return f'Wi-Fi 组播锁异常: {e}'
+
+
 def _start_inline(cfg: dict) -> dict:
     global _inline_thread
     if _inline_alive():
         return {'success': True, 'already_running': True}
+    # 先拿组播锁再起引擎：否则绑定端口后收不到 Wi-Fi 上的组播 / 广播帧
+    lock_msg = _set_multicast_lock(True)
+    if lock_msg:
+        logger.info(lock_msg)
     t = threading.Thread(target=_run_engine, args=(cfg,), daemon=True,
                          name='broadcast-relay')
     with _inline_lock:
@@ -148,7 +173,7 @@ def _start_inline(cfg: dict) -> dict:
         if _read_status().get('running'):
             break
         time.sleep(0.1)
-    return {'success': True, 'status': status()}
+    return {'success': True, 'status': status(), 'multicast_lock': lock_msg}
 
 
 def _stop_inline():
@@ -162,6 +187,7 @@ def _stop_inline():
             logger.debug(f'停止内嵌中继失败: {e}')
     if t is not None and t.is_alive() and t is not threading.current_thread():
         t.join(timeout=3)
+    _set_multicast_lock(False)
 
 
 def _daemon_cmd() -> list:

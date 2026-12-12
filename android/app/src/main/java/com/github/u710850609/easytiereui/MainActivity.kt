@@ -57,6 +57,40 @@ class MainActivity : AppCompatActivity() {
         @JvmStatic
         var appConfig = AppConfig()
 
+        private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
+
+        /** 广播中继需要收组播/广播帧：Wi-Fi 驱动默认把这些帧过滤掉，必须持有组播锁。 */
+        @JvmStatic
+        fun acquireMulticastLock(): Boolean {
+            return try {
+                val context = App.instance ?: return false
+                val wm = context.applicationContext
+                    .getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                    ?: return false
+                val lock = multicastLock ?: wm.createMulticastLock("etbr-multicast").also {
+                    it.setReferenceCounted(false)
+                    multicastLock = it
+                }
+                lock.acquire()
+                AppLogger.info(TAG, "acquireMulticastLock: held=${lock.isHeld}")
+                true
+            } catch (t: Throwable) {
+                AppLogger.warn(TAG, "acquireMulticastLock failed: ${t.message}")
+                false
+            }
+        }
+
+        @JvmStatic
+        fun releaseMulticastLock() {
+            try {
+                val lock = multicastLock ?: return
+                if (lock.isHeld) lock.release()
+                AppLogger.info(TAG, "releaseMulticastLock: held=${lock.isHeld}")
+            } catch (t: Throwable) {
+                AppLogger.warn(TAG, "releaseMulticastLock failed: ${t.message}")
+            }
+        }
+
         @JvmStatic
         fun setWebviewDebug(enabled: Boolean) {
             appConfig = appConfig.copy(webviewDebug = enabled)

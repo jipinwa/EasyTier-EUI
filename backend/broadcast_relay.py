@@ -1025,6 +1025,16 @@ class RelayEngine:
             return
         logger.info(f'对端 {len(self.peers)} 个，在线 {len(self.peers_online)} 个: '
                     f'{sorted(self.peers_online)}')
+        if self.stats.get('captured', 0) == 0:
+            if self.raw_active:
+                hint = '原始套接字已启用，但仍未抓到广播：请确认设备发现工具已经在发送搜索'
+            else:
+                busy = [p for p in sorted(self.port_socks) if p in FIXED_DISCOVERY_PORTS]
+                hint = (f'没有原始套接字（无 root / 非管理员），靠绑定标准发现端口捕获。'
+                        f'当前已绑定: {busy or "无"}；'
+                        f'若列表为空说明端口被其它程序独占，请先启动本中继再打开搜索工具，'
+                        f'或确认已授予局域网 / 组播权限')
+            logger.info('尚未捕获到任何本机广播：' + hint)
 
     def _heartbeat(self):
         if _now() - self.last_heartbeat < HEARTBEAT_INTERVAL:
