@@ -26,6 +26,8 @@
     public *** getEasyTierManager();
     public *** setWebviewDebug(...);
     public *** setIgnoreSslErrors(...);
+    public *** acquireMulticastLock();
+    public *** releaseMulticastLock();
 }
 -keep class com.github.u710850609.easytiereui.EasyTierManager {
     public *** startVpn(...);
